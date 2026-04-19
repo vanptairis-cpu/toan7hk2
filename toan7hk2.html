@@ -1,0 +1,1933 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Play, CheckCircle, XCircle, Clock, Volume2, VolumeX, LogIn, Award, Users, RefreshCw, BookOpen, Edit3, Type, FileText, UserPlus, List, LogOut, Key, User, Download, AlertCircle, Trophy, Medal, Swords, Zap } from 'lucide-react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from 'firebase/auth';
+import { getFirestore, collection, addDoc, onSnapshot, serverTimestamp, doc, updateDoc, deleteDoc } from 'firebase/firestore';
+
+// --- FIREBASE INITIALIZATION ---
+// Import the functions you need from the SDKs you need
+import { initializeApp } from "firebase/app";
+// TODO: Add SDKs for Firebase products that you want to use
+// https://firebase.google.com/docs/web/setup#available-libraries
+
+// Your web app's Firebase configuration
+const firebaseConfig = {
+  apiKey: "AIzaSyAlvf6T6il2yAdTzRLhUcs1I3JzbOXEjMw",
+  authDomain: "toan7-f4a11.firebaseapp.com",
+  projectId: "toan7-f4a11",
+  storageBucket: "toan7-f4a11.firebasestorage.app",
+  messagingSenderId: "72284800709",
+  appId: "1:72284800709:web:0b8ec20ae80732c59e12ac"
+};
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+
+// --- HÀM PHỤ TRỢ MỨC TOÀN CỤC ---
+function formatTime(seconds) {
+  if (isNaN(seconds)) return "00:00";
+  const m = Math.floor(seconds / 60); 
+  const s = Math.floor(seconds % 60);
+  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+}
+
+const removeAccents = (str) => {
+  if (!str) return '';
+  return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/[^a-z0-9]/g, '');
+};
+
+const categorizeTopic = (text) => {
+  const lower = text.toLowerCase();
+  if (lower.includes('đa thức') || lower.includes('đơn thức') || lower.includes('nghiệm') || lower.includes('hệ số') || lower.includes('bậc')) return 'Đa thức 1 biến';
+  if (lower.includes('biến cố') || lower.includes('xác suất') || lower.includes('đồng xu') || lower.includes('xúc xắc') || lower.includes('thẻ') || lower.includes('bóng') || lower.includes('vòng quay') || lower.includes('ngẫu nhiên')) return 'Xác suất - Thống kê';
+  if (lower.includes('tam giác') || lower.includes('trọng tâm') || lower.includes('trực tâm') || lower.includes('phân giác') || lower.includes('trung tuyến') || lower.includes('trung trực') || lower.includes('đường cao') || lower.includes('đoạn thẳng')) return 'Tam giác & Đồng quy';
+  if (lower.includes('lăng trụ') || lower.includes('hình hộp') || lower.includes('rubik') || lower.includes('thể tích') || lower.includes('diện tích') || lower.includes('bể') || lower.includes('khối gỗ') || lower.includes('lập phương')) return 'Hình học không gian';
+  if (lower.includes('tỉ lệ thức') || lower.includes('tỉ số')) return 'Tỉ lệ thức';
+  if (lower.includes('tỉ lệ thuận') || lower.includes('tỉ lệ nghịch') || lower.includes('công nhân') || lower.includes('thợ') || lower.includes('chở') || lower.includes('máy') || lower.includes('đại lượng') || lower.includes('chia đều')) return 'Đại lượng tỉ lệ';
+  return 'Kiến thức chung';
+};
+
+// --- DỮ LIỆU ĐỀ THI TOÁN 7 ---
+const examBank = {
+  1: {
+    part1: [
+      { question: "Câu 1: Từ đẳng thức 4 · 15 = 5 · 12, ta có thể lập được tỉ lệ thức nào sau đây?", options: ["4/12 = 5/15", "4/5 = 12/15", "15/5 = 4/12", "12/15 = 4/5"], correct: 0 },
+      { question: "Câu 2: Cho dãy tỉ số bằng nhau x/3 = y/7. Biết x + y = 20, giá trị của x và y lần lượt là:", options: ["x = 6; y = 14", "x = 14; y = 6", "x = 3; y = 7", "x = 9; y = 11"], correct: 0 },
+      { question: "Câu 3: Hai đại lượng y và x tỉ lệ thuận với nhau. Biết khi x = 2 thì y = 8. Công thức biểu diễn y theo x là:", options: ["y = 4x", "y = 16x", "y = 4/x", "x = 4y"], correct: 0 },
+      { question: "Câu 4: Một đội công nhân gồm 15 người dự định hoàn thành công trình trong 8 ngày. Để hoàn thành trong 6 ngày, đội cần có tất cả bao nhiêu công nhân?", options: ["12 công nhân", "24 công nhân", "20 công nhân", "18 công nhân"], correct: 2 },
+      { question: "Câu 5: Kết quả của phép tính cộng hai đơn thức 7x³ và -4x³ là:", options: ["11x³", "3x³", "3x⁶", "-28x⁶"], correct: 1 },
+      { question: "Câu 6: Thực hiện phép nhân đơn thức 2x với đa thức (x² - 3x + 4), ta thu được kết quả là:", options: ["2x³ - 6x² + 8x", "2x³ - 3x + 4", "2x³ - 6x² + 4", "2x² - 6x + 8"], correct: 0 },
+      { question: "Câu 7: Khi gieo một con xúc xắc cân đối và đồng chất một lần, biến cố nào sau đây là biến cố chắc chắn?", options: ["Xuất hiện mặt có 6 chấm", "Xuất hiện mặt có số chấm lớn hơn 6", "Xuất hiện mặt có số chấm nhỏ hơn 7", "Xuất hiện mặt có số chấm là số chẵn"], correct: 2 },
+      { question: "Câu 8: Một chiếc hộp kín chứa 4 quả bóng màu đỏ và 6 quả bóng màu xanh. Lấy ngẫu nhiên một quả bóng. Xác suất để lấy được quả bóng màu đỏ là:", options: ["2/5", "3/5", "2/3", "1/10"], correct: 0 },
+      { question: "Câu 9: Bộ ba độ dài đoạn thẳng nào sau đây có thể là độ dài ba cạnh của một tam giác?", options: ["1 cm, 2 cm, 3 cm", "3 cm, 4 cm, 6 cm", "2 cm, 4 cm, 7 cm", "5 cm, 5 cm, 12 cm"], correct: 1 },
+      { question: "Câu 10: Cho tam giác ABC có AB = 5 cm, BC = 8 cm, AC = 6 cm. Khẳng định nào sau đây đúng về các góc của tam giác ABC?", options: ["Góc A > Góc B > Góc C", "Góc A > Góc C > Góc B", "Góc B > Góc C > Góc A", "Góc C > Góc B > Góc A"], correct: 1 },
+      { question: "Câu 11: Trong một tam giác, giao điểm của ba đường phân giác được gọi là:", options: ["Trọng tâm của tam giác", "Trực tâm của tam giác", "Tâm đường tròn ngoại tiếp tam giác", "Tâm đường tròn nội tiếp tam giác"], correct: 3 },
+      { question: "Câu 12: Cho tam giác DEF có hai đường trung tuyến DI và EK cắt nhau tại điểm G. Khẳng định nào sau đây là đúng?", options: ["DG = 2/3 DI", "DG = 1/2 DI", "EG = 1/3 EK", "GI = 2/3 DI"], correct: 0 }
+    ],
+    part2: [
+      {
+        context: "Câu 13: Cho hai đa thức P(x) = x² - 5x + 6 và Q(x) = x - 2. Các khẳng định sau là đúng hay sai?",
+        statements: [
+          { text: "a) Hệ số tự do của đa thức P(x) là 6.", correct: true },
+          { text: "b) x = 0 là một nghiệm của đa thức P(x).", correct: false },
+          { text: "c) Đa thức tổng M(x) = P(x) + Q(x) có bậc là 3.", correct: false },
+          { text: "d) Giá trị của biểu thức P(x) - x · Q(x) tại x = 1 là 3.", correct: true }
+        ]
+      },
+      {
+        context: "Câu 14: Một khối gỗ có dạng hình lăng trụ đứng tam giác. Mặt đáy là tam giác vuông có hai cạnh góc vuông là 6 cm và 8 cm, cạnh huyền 10 cm. Chiều cao lăng trụ là 12 cm.",
+        statements: [
+          { text: "a) Hình lăng trụ đứng tam giác này có 6 đỉnh và 5 mặt.", correct: true },
+          { text: "b) Diện tích mặt đáy của khối gỗ lăng trụ là 48 cm².", correct: false },
+          { text: "c) Diện tích xung quanh của khối gỗ lăng trụ là 288 cm².", correct: true },
+          { text: "d) Thể tích của khối gỗ lăng trụ là 288 cm³.", correct: true }
+        ]
+      }
+    ],
+    part3: [
+      { question: "Câu 15: Tìm nghiệm của đa thức A(x) = 4x - 12.", correct: ["3", "x=3"] },
+      { question: "Câu 16: Tìm hệ số của hạng tử chứa x² trong đa thức thu được sau khi thực hiện phép nhân (x - 3)(2x² + 5x - 1).", correct: ["-1"] },
+      { question: "Câu 17: Một hộp đựng 20 tấm thẻ đánh số từ 1 đến 20. Tính xác suất lấy được tấm thẻ ghi số nguyên tố.", correct: ["2/5", "8/20", "0.4", "40%"] },
+      { question: "Câu 18: Một bể bơi hình hộp chữ nhật dài 25m, rộng 10m, sâu 2m. Tính thể tích bể bơi (m³).", correct: ["500", "500m3", "500 m³"] }
+    ],
+    part4: [
+      { content: "Bài 1 (1,5 điểm): Cho hai đa thức C(x) = 2x³ - 4x² + 7x - 5 và D(x) = -2x³ + 5x² - 3x + 1.\na) Tính giá trị của C(x) tại x = 2.\nb) Tính đa thức S(x) = C(x) + D(x).\nc) Tìm hằng số m để F(x) = 3x² - 8x + m chia hết cho G(x) = x - 3." },
+      { content: "Bài 2 (1,5 điểm): Một thùng carton hình hộp chữ nhật dài 60cm, rộng 40cm, cao 50cm.\na) Tính diện tích đáy của thùng carton.\nb) Tính diện tích toàn phần của thùng carton (có nắp).\nc) Cần bao nhiêu hộp quà hình lập phương cạnh 10cm để xếp đầy thùng carton đó?" }
+    ]
+  },
+  2: {
+    part1: [
+      { question: "Câu 1: Từ tỉ lệ thức a/b = c/d (với a, b, c, d ≠ 0), ta có thể suy ra đẳng thức nào sau đây?", options: ["a · b = c · d", "a · d = b · c", "a + d = b + c", "a · c = b · d"], correct: 1 },
+      { question: "Câu 2: Tìm hai số x, y biết x/5 = y/2 và x - y = 15.", options: ["x = 25; y = 10", "x = 10; y = 25", "x = 15; y = 6", "x = 5; y = 2"], correct: 0 },
+      { question: "Câu 3: Hai đại lượng x và y tỉ lệ nghịch với nhau. Biết khi x = 4 thì y = 6. Công thức biểu diễn y theo x là:", options: ["y = 24x", "y = x/24", "y = 24/x", "x = 24y"], correct: 2 },
+      { question: "Câu 4: Có 30 chiếc kẹo chia đều các túi. Mỗi túi 5 chiếc thì được 6 túi. Nếu muốn chia vào 3 túi (số kẹo bằng nhau) thì mỗi túi có bao nhiêu chiếc?", options: ["15 chiếc", "10 chiếc", "8 chiếc", "12 chiếc"], correct: 1 },
+      { question: "Câu 5: Đa thức M(x) = 8x² - 3x⁴ + x - 2 có bậc là:", options: ["8", "2", "3", "4"], correct: 3 },
+      { question: "Câu 6: Thực hiện phép chia đa thức (8x⁴ - 4x³ + 2x²) cho đơn thức 2x², ta thu được thương là:", options: ["4x² - 2x + 1", "4x² - 2x", "6x² - 2x + 1", "4x² - x + 1"], correct: 0 },
+      { question: "Câu 7: Biến cố nào sau đây là biến cố không thể?", options: ["Mặt trời mọc ở hướng Đông", "Ngày mai trời sẽ mưa", "Tháng Hai của năm nhuận có 30 ngày", "Tung đồng xu xuất hiện mặt sấp"], correct: 2 },
+      { question: "Câu 8: Một tổ có 5 bạn nam và 4 bạn nữ. Chọn ngẫu nhiên 1 bạn. Xác suất chọn được bạn nữ là:", options: ["5/9", "4/9", "4/5", "5/4"], correct: 1 },
+      { question: "Câu 9: Trong tam giác ABC, bất đẳng thức nào sau đây là sai?", options: ["AB + AC > BC", "AB - AC < BC", "BC - AB > AC", "AC + BC > AB"], correct: 2 },
+      { question: "Câu 10: Cho tam giác DEF có Góc D = 50°, Góc E = 60°. Cạnh lớn nhất của tam giác DEF là:", options: ["Cạnh DE", "Cạnh DF", "Cạnh EF", "Không so sánh được"], correct: 0 },
+      { question: "Câu 11: Trong một tam giác, giao điểm của ba đường cao được gọi là:", options: ["Trọng tâm", "Tâm đường tròn nội tiếp", "Trực tâm", "Tâm đường tròn ngoại tiếp"], correct: 2 },
+      { question: "Câu 12: Cho điểm M nằm trên đường trung trực của đoạn thẳng AB. Khẳng định nào sau đây là đúng?", options: ["MA > MB", "MA < MB", "MA = MB", "MA = 1/2 MB"], correct: 2 }
+    ],
+    part2: [
+      {
+        context: "Câu 13: Cho hai đa thức A(x) = x² - 4 và B(x) = x + 2. Các khẳng định sau đúng hay sai?",
+        statements: [
+          { text: "a) Đa thức A(x) có bậc là 2.", correct: true },
+          { text: "b) x = -2 không phải là nghiệm của đa thức A(x).", correct: false },
+          { text: "c) Đa thức hiệu A(x) - x · B(x) thu gọn bằng -2x - 4.", correct: true },
+          { text: "d) Giá trị của biểu thức A(x) · B(x) tại x = 1 là -10.", correct: false }
+        ]
+      },
+      {
+        context: "Câu 14: Một lăng trụ đứng tứ giác có đáy là hình thoi cạnh 5 cm. Chiều cao lăng trụ là 10 cm.",
+        statements: [
+          { text: "a) Lăng trụ đứng tứ giác này có tất cả 8 đỉnh và 6 mặt.", correct: true },
+          { text: "b) Chu vi mặt đáy của lăng trụ đứng là 25 cm.", correct: false },
+          { text: "c) Diện tích xung quanh của lăng trụ đứng là 200 cm².", correct: true },
+          { text: "d) Diện tích mỗi mặt bên của lăng trụ đứng là 50 cm².", correct: true }
+        ]
+      }
+    ],
+    part3: [
+      { question: "Câu 15: Tìm nghiệm của đa thức M(x) = 2x + 10.", correct: ["-5", "x=-5"] },
+      { question: "Câu 16: Tìm hệ số của hạng tử chứa x trong đa thức thu được: (x - 1)(x² - 2x + 3).", correct: ["5"] },
+      { question: "Câu 17: Vòng quay có 10 ô từ 1 đến 10. Tính xác suất mũi tên chỉ ô chứa số chia hết cho 3.", correct: ["3/10", "0.3", "30%"] },
+      { question: "Câu 18: Hộp lập phương cạnh 8cm. Tính diện tích toàn phần của chiếc hộp đó (cm²).", correct: ["384", "384cm2"] }
+    ],
+    part4: [
+      { content: "Bài 1 (1,5 điểm): Cho P(x) = 2x³ - x² + 3x - 1 và Q(x) = -2x³ + 3x² - x + 4.\na) Tính giá trị của Q(x) tại x = -1.\nb) Tính H(x) = P(x) + Q(x).\nc) Tìm a để K(x) = 2x² + 5x + a chia hết cho L(x) = x + 3." },
+      { content: "Bài 2 (1,5 điểm): Khối kim loại hình hộp chữ nhật dài 15cm, rộng 10cm, cao 8cm.\na) Tính chu vi mặt đáy khối kim loại.\nb) Tính thể tích khối kim loại.\nc) Mỗi cm³ nặng 8g. Muốn chia thành các phần 200g thì được bao nhiêu phần?" }
+    ]
+  },
+  3: {
+    part1: [
+      { question: "Câu 1: Đẳng thức nào sau đây thể hiện đúng tính chất của tỉ lệ thức x/y = z/t?", options: ["x/y = (x · z)/(y · t)", "x/y = (x + z)/(y + t)", "x/y = (x - z)/(y + t)", "x/y = (z - x)/(t - y)"], correct: 1 },
+      { question: "Câu 2: Cho u/2 = v/5 và v - u = 12. Giá trị của v là:", options: ["4", "8", "20", "10"], correct: 2 },
+      { question: "Câu 3: Công thức nào sau đây cho biết đại lượng m tỉ lệ nghịch với đại lượng n theo hệ số tỉ lệ k = 18?", options: ["m = 18n", "m = n/18", "m · n = 18", "m + n = 18"], correct: 2 },
+      { question: "Câu 4: Dùng 4 chiếc xe tải nhỏ thì chở hết gạo trong 6 chuyến. Nếu dùng xe tải lớn sức chở gấp đôi thì phải chở bao nhiêu chuyến?", options: ["12 chuyến", "2 chuyến", "3 chuyến", "8 chuyến"], correct: 2 },
+      { question: "Câu 5: Đa thức E(x) = 5x³ - x⁴ + 2x² - 9 có hệ số tự do là:", options: ["5", "-1", "2", "-9"], correct: 3 },
+      { question: "Câu 6: Kết quả của phép trừ đa thức (4x² + 5x) cho đa thức (x² + 3x) là:", options: ["3x² + 8x", "5x² + 2x", "3x² + 2x", "5x² + 8x"], correct: 2 },
+      { question: "Câu 7: Biến cố ngẫu nhiên là biến cố:", options: ["Luôn có xác suất bằng 1", "Không bao giờ xảy ra", "Có thể xảy ra hoặc không xảy ra", "Chắc chắn xảy ra"], correct: 2 },
+      { question: "Câu 8: Một túi đựng 5 viên bi trắng và 3 viên bi đen. Rút ngẫu nhiên một viên. Xác suất rút được bi đen là:", options: ["5/8", "3/8", "3/5", "1/3"], correct: 1 },
+      { question: "Câu 9: Trong một tam giác, độ dài một cạnh bất kỳ luôn:", options: ["Lớn hơn tổng độ dài 2 cạnh còn lại", "Bằng tổng độ dài 2 cạnh còn lại", "Nhỏ hơn hiệu độ dài 2 cạnh còn lại", "Nhỏ hơn tổng độ dài 2 cạnh còn lại"], correct: 3 },
+      { question: "Câu 10: Cho tam giác ABC có AB = 4 cm, AC = 7 cm, BC = 6 cm. Khẳng định nào sau đây đúng?", options: ["Góc B > Góc C", "Góc A < Góc C", "Góc C > Góc B", "Góc B = Góc C"], correct: 0 },
+      { question: "Câu 11: Điểm cách đều ba đỉnh của một tam giác là giao điểm của ba đường:", options: ["Đường cao", "Đường phân giác", "Đường trung tuyến", "Đường trung trực"], correct: 3 },
+      { question: "Câu 12: Cho tam giác MNP có 3 phân giác trong cắt nhau tại I. Gọi khoảng cách từ I đến các cạnh là d1, d2, d3. Khẳng định đúng là:", options: ["d1 < d2 < d3", "d1 = d2 = d3", "d1 > d2 > d3", "d1 + d2 = d3"], correct: 1 }
+    ],
+    part2: [
+      {
+        context: "Câu 13: Cho hai đa thức C(x) = x³ - 8 và D(x) = x - 2. Các khẳng định sau là đúng hay sai?",
+        statements: [
+          { text: "a) Đa thức C(x) có bậc là 3.", correct: true },
+          { text: "b) x = 2 là một nghiệm của đa thức C(x).", correct: true },
+          { text: "c) Thực hiện phép chia đa thức C(x) cho D(x) ta được thương là x² + 4.", correct: false },
+          { text: "d) Giá trị của biểu thức C(x) - x² · D(x) tại x = -1 là -5.", correct: false }
+        ]
+      },
+      {
+        context: "Câu 14: Lăng trụ đứng tam giác có hai mặt đáy là tam giác vuông. Cạnh huyền bằng 13 cm, hai cạnh góc vuông là 5 cm và 12 cm. Chiều cao lăng trụ là 10 cm.",
+        statements: [
+          { text: "a) Lăng trụ đứng tam giác có 3 mặt bên đều là hình chữ nhật.", correct: true },
+          { text: "b) Diện tích một mặt đáy của lăng trụ đứng này là 60 cm².", correct: false },
+          { text: "c) Diện tích xung quanh của lăng trụ đứng này là 300 cm².", correct: true },
+          { text: "d) Thể tích của lăng trụ đứng này là 600 cm³.", correct: false }
+        ]
+      }
+    ],
+    part3: [
+      { question: "Câu 15: Tìm nghiệm của đa thức E(x) = 6x - 18.", correct: ["3", "x=3"] },
+      { question: "Câu 16: Tìm đa thức dư trong phép chia đa thức (x² - 5x + 7) cho đa thức (x - 1).", correct: ["3"] },
+      { question: "Câu 17: Bạn Lan chọn ngẫu nhiên một bạn trong lớp có 35 học sinh (gồm 15 nam và 20 nữ). Tính xác suất để bạn được chọn là học sinh nam.", correct: ["15/35", "3/7"] },
+      { question: "Câu 18: Một hộp giấy có dạng hình lập phương với cạnh bằng 6 cm. Tính thể tích của hộp giấy đó (cm³).", correct: ["216", "216cm3"] }
+    ],
+    part4: [
+      { content: "Bài 1 (1,5 điểm): Cho hai đa thức U(x) = x³ - 2x² + 4x - 1 và V(x) = -x³ + 3x² - 4x + 6.\na) Chứng tỏ x = 1 không phải là nghiệm của đa thức U(x).\nb) Tính đa thức tổng T(x) = U(x) + V(x).\nc) Tìm hằng số b để đa thức Y(x) = 4x² - 5x + b chia hết cho đa thức Z(x) = x - 2." },
+      { content: "Bài 2 (1,5 điểm): Một bể bơi gia đình có dạng hình hộp chữ nhật. Chiều dài bên trong bể là 12 m, chiều rộng bên trong là 5 m và chiều cao bên trong là 2 m.\na) Tính diện tích mặt đáy của bể bơi.\nb) Người ta muốn dán gạch men chống thấm kín đáy bể và 4 bức tường xung quanh bên trong bể. Tính diện tích cần dán.\nc) Biết giá dán gạch (công thợ và vật tư) là 150000 đồng/m². Tính tổng chi phí." }
+    ]
+  },
+  4: {
+    part1: [
+      { question: "Câu 1: Từ đẳng thức 2 · 15 = 3 · 10, ta có thể lập được tỉ lệ thức nào sau đây?", options: ["2/3 = 10/15", "2/10 = 15/3", "15/2 = 10/3", "3/2 = 10/15"], correct: 0 },
+      { question: "Câu 2: Cho dãy tỉ số bằng nhau x/4 = y/5. Biết x + y = 18, giá trị của x và y lần lượt là:", options: ["x = 10; y = 8", "x = 8; y = 10", "x = 4; y = 5", "x = 12; y = 6"], correct: 1 },
+      { question: "Câu 3: Biết y và x tỉ lệ nghịch với nhau theo hệ số tỉ lệ a = 12. Công thức liên hệ giữa y và x là:", options: ["y = 12x", "y = x/12", "y = x + 12", "y = 12/x"], correct: 3 },
+      { question: "Câu 4: Đội 10 công nhân hoàn thành công trình trong 12 ngày. Để hoàn thành trong 8 ngày, đội cần huy động tất cả bao nhiêu người?", options: ["18 người", "20 người", "15 người", "24 người"], correct: 2 },
+      { question: "Câu 5: Kết quả của phép tính trừ hai đơn thức 8x⁴ - 3x⁴ là:", options: ["5x⁴", "11x⁴", "5", "5x⁸"], correct: 0 },
+      { question: "Câu 6: Thực hiện phép nhân đơn thức 3x với đa thức (x² - 2x + 1), ta thu được kết quả là:", options: ["3x³ - 6x² + 3x", "3x³ - 2x + 1", "3x² - 6x + 3", "3x³ - 6x² + 1"], correct: 0 },
+      { question: "Câu 7: Khi gieo một con xúc xắc cân đối và đồng chất, biến cố nào sau đây là biến cố chắc chắn?", options: ["Xuất hiện mặt có 7 chấm", "Xuất hiện mặt có số chấm nhỏ hơn 7", "Xuất hiện mặt có 6 chấm", "Xuất hiện mặt có số chấm là số lẻ"], correct: 1 },
+      { question: "Câu 8: Một hộp kín chứa 3 viên bi màu đỏ và 7 viên bi màu xanh. Lấy ngẫu nhiên một viên bi. Xác suất để lấy được viên bi màu đỏ là:", options: ["3/10", "7/10", "3/7", "1/10"], correct: 0 },
+      { question: "Câu 9: Bộ ba độ dài đoạn thẳng nào sau đây có thể là độ dài ba cạnh của một tam giác?", options: ["2 cm, 3 cm, 5 cm", "3 cm, 4 cm, 8 cm", "4 cm, 5 cm, 6 cm", "1 cm, 2 cm, 4 cm"], correct: 2 },
+      { question: "Câu 10: Cho tam giác ABC có Góc A = 50°, Góc B = 60°. Khẳng định nào sau đây đúng về các cạnh của tam giác ABC?", options: ["AB > AC > BC", "BC > AC > AB", "AB > BC > AC", "AC > AB > BC"], correct: 0 },
+      { question: "Câu 11: Trong một tam giác, giao điểm của ba đường trung tuyến được gọi là:", options: ["Trực tâm của tam giác", "Trọng tâm của tam giác", "Tâm đường tròn nội tiếp tam giác", "Tâm đường tròn ngoại tiếp tam giác"], correct: 1 },
+      { question: "Câu 12: Cho tam giác MNP có hai đường cao MI và NK cắt nhau tại H. Khẳng định nào sau đây là đúng?", options: ["H là trọng tâm của tam giác MNP.", "H cách đều ba đỉnh của tam giác MNP.", "Tia PH vuông góc với cạnh MN.", "H cách đều ba cạnh của tam giác MNP."], correct: 2 }
+    ],
+    part2: [
+      {
+        context: "Câu 13: Cho hai đa thức P(x) = x² - 9 và Q(x) = x - 3. Các khẳng định sau là đúng hay sai?",
+        statements: [
+          { text: "a) Hệ số tự do của đa thức P(x) là 9.", correct: false },
+          { text: "b) Đa thức P(x) có hai nghiệm phân biệt là x = 3 và x = -3.", correct: true },
+          { text: "c) Đa thức tổng S(x) = P(x) + x · Q(x) có kết quả thu gọn là 2x² - 3x - 9.", correct: true },
+          { text: "d) Đa thức P(x) không chia hết cho đa thức Q(x).", correct: false }
+        ]
+      },
+      {
+        context: "Câu 14: Lăng trụ đứng tam giác có mặt đáy là tam giác vuông (cạnh góc vuông 3cm, 4cm; cạnh huyền 5cm). Chiều cao lăng trụ là 10 cm.",
+        statements: [
+          { text: "a) Khối gỗ lăng trụ đứng tam giác này có tất cả 5 mặt.", correct: true },
+          { text: "b) Diện tích một mặt đáy của khối gỗ là 12 cm².", correct: false },
+          { text: "c) Diện tích xung quanh của khối gỗ lăng trụ là 120 cm².", correct: true },
+          { text: "d) Thể tích của khối gỗ lăng trụ đứng này là 120 cm³.", correct: false }
+        ]
+      }
+    ],
+    part3: [
+      { question: "Câu 15: Tìm nghiệm của đa thức A(x) = 5x - 20.", correct: ["4", "x=4"] },
+      { question: "Câu 16: Tìm hệ số của hạng tử chứa x² trong đa thức thu được sau khi thực hiện phép nhân (x - 2)(x² + 3x - 1).", correct: ["1"] },
+      { question: "Câu 17: Một hộp đựng 15 thẻ từ 1 đến 15. Lấy ngẫu nhiên 1 thẻ. Tính xác suất lấy được thẻ mang số nguyên tố.", correct: ["6/15", "2/5", "0.4", "40%"] },
+      { question: "Câu 18: Một bể nước hình hộp chữ nhật dài 3m, rộng 2m, cao 1,5m. Khi đầy, bể chứa được bao nhiêu mét khối nước?", correct: ["9", "9m3", "9 m³"] }
+    ],
+    part4: [
+      { content: "Bài 1 (1,5 điểm): Cho hai đa thức C(x) = x³ - 3x² + 2x - 1 và D(x) = -x³ + 4x² - x + 5.\na) Tính giá trị của C(x) tại x = 1.\nb) Tính S(x) = C(x) + D(x).\nc) Tìm hằng số m để đa thức F(x) = 2x² - 5x + m chia hết cho đa thức G(x) = x - 3." },
+      { content: "Bài 2 (1,5 điểm): Một thùng tôn hình hộp chữ nhật không có nắp đậy, dài 10 dm, rộng 6 dm và cao 4 dm.\na) Tính diện tích mặt đáy của thùng tôn.\nb) Tính diện tích tôn dùng để làm chiếc thùng đó.\nc) Người ta xếp hộp đồ chơi lập phương cạnh 2 dm vào kín bên trong thùng tôn. Hỏi cần tất cả bao nhiêu hộp đồ chơi?" }
+    ]
+  },
+  5: {
+    part1: [
+      { question: "Câu 1: Từ tỉ lệ thức 3/4 = x/12, giá trị của x là:", options: ["x = 6", "x = 9", "x = 16", "x = 12"], correct: 1 },
+      { question: "Câu 2: Cho hai số x, y thỏa mãn x/2 = y/5 và y - x = 12. Giá trị của y là:", options: ["y = 8", "y = 20", "y = 10", "y = 30"], correct: 1 },
+      { question: "Câu 3: Hai đại lượng y và x tỉ lệ thuận với nhau theo hệ số k = 5. Công thức liên hệ giữa y và x là:", options: ["y = 5/x", "y = x/5", "y = 5x", "x = 5y"], correct: 2 },
+      { question: "Câu 4: Để sơn bức tường, 6 thợ cần làm 10 giờ. Muốn hoàn thành trong 5 giờ thì cần phải có tất cả bao nhiêu thợ sơn?", options: ["12 người", "10 người", "3 người", "15 người"], correct: 0 },
+      { question: "Câu 5: Đa thức P(x) = x⁴ - 2x² + 5x³ - x⁴ + 1 sau khi thu gọn có bậc là:", options: ["4", "2", "3", "1"], correct: 2 },
+      { question: "Câu 6: Kết quả của phép trừ đa thức A(x) = 4x² + 3x - 2 cho đa thức B(x) = 3x² - x + 1 là:", options: ["x² + 4x - 3", "x² + 2x - 1", "7x² + 2x - 1", "x² + 4x - 1"], correct: 0 },
+      { question: "Câu 7: Trong các biến cố sau, biến cố nào là biến cố ngẫu nhiên?", options: ["Nước sôi ở 100°C", "Ngày mai trời sẽ có tuyết ở TP.HCM", "Gieo đồng xu xuất hiện mặt ngửa", "Tung xúc xắc xuất hiện mặt 7 chấm"], correct: 2 },
+      { question: "Câu 8: Gieo một con xúc xắc cân đối một lần. Xác suất để xuất hiện mặt có số chấm chẵn là:", options: ["1/6", "1/3", "1/2", "2/3"], correct: 2 },
+      { question: "Câu 9: Bộ ba độ dài đoạn thẳng nào sau đây KHÔNG thể là ba cạnh của một tam giác?", options: ["3 cm, 4 cm, 5 cm", "2 cm, 3 cm, 6 cm", "5 cm, 5 cm, 8 cm", "4 cm, 6 cm, 9 cm"], correct: 1 },
+      { question: "Câu 10: Trong tam giác ABC, tổng số đo ba góc Góc A + Góc B + Góc C bằng:", options: ["90°", "180°", "120°", "360°"], correct: 1 },
+      { question: "Câu 11: Trong một tam giác, giao điểm của ba đường phân giác trong được gọi là:", options: ["Trọng tâm", "Tâm đường tròn ngoại tiếp", "Trực tâm", "Tâm đường tròn nội tiếp"], correct: 3 },
+      { question: "Câu 12: Cho tam giác MNP có đường trung tuyến MI. G là trọng tâm. Khẳng định nào sau đây đúng?", options: ["MG = 1/3 MI", "GI = 2/3 MI", "MG = 2GI", "MG = GI"], correct: 2 }
+    ],
+    part2: [
+      {
+        context: "Câu 13: Cho hai đa thức M(x) = x² - 25 và N(x) = x + 5. Các khẳng định sau đúng hay sai?",
+        statements: [
+          { text: "a) Bậc của đa thức M(x) là 2.", correct: true },
+          { text: "b) Đa thức M(x) không có nghiệm nào.", correct: false },
+          { text: "c) Kết quả phép tính M(x) - x · N(x) là -5x - 25.", correct: true },
+          { text: "d) Phép chia đa thức M(x) cho N(x) có số dư là 0.", correct: true }
+        ]
+      },
+      {
+        context: "Câu 14: Lăng trụ đứng tứ giác có đáy là hình vuông cạnh 5 cm. Chiều cao lăng trụ là 8 cm.",
+        statements: [
+          { text: "a) Hình lăng trụ đứng tứ giác có tất cả 8 đỉnh.", correct: true },
+          { text: "b) Chu vi mặt đáy của hình lăng trụ đứng là 25 cm.", correct: false },
+          { text: "c) Diện tích xung quanh của lăng trụ đứng là 160 cm².", correct: true },
+          { text: "d) Thể tích của hình lăng trụ đứng là 200 cm³.", correct: true }
+        ]
+      }
+    ],
+    part3: [
+      { question: "Câu 15: Tìm nghiệm của đa thức P(x) = 3x + 9.", correct: ["-3", "x=-3"] },
+      { question: "Câu 16: Tìm hệ số của hạng tử chứa x trong đa thức thu được: (2x + 1)(x² - x + 3).", correct: ["5"] },
+      { question: "Câu 17: Một hộp có 20 thẻ từ 1 đến 20. Lấy ngẫu nhiên 1 thẻ. Tính xác suất lấy được thẻ mang số chia hết cho 5.", correct: ["4/20", "1/5", "0.2", "20%"] },
+      { question: "Câu 18: Một khối rubik lập phương cạnh 6cm. Tính diện tích xung quanh khối rubik đó (cm²).", correct: ["144", "144cm2"] }
+    ],
+    part4: [
+      { content: "Bài 1 (1,5 điểm): Cho đa thức A(x) = x³ - x² + 3x - 2 và B(x) = x³ + 2x² - x + 4.\na) Tính giá trị của đa thức A(x) tại x = -1.\nb) Tính đa thức H(x) = A(x) - B(x).\nc) Tìm hằng số a để đa thức E(x) = 3x² - 7x + a chia hết cho đa thức F(x) = x - 2." },
+      { content: "Bài 2 (1,5 điểm): Bể cá hình hộp chữ nhật dài 20cm, rộng 15cm, cao 10cm.\na) Tính thể tích bể kính đó.\nb) Tính diện tích kính dùng làm bể (bể không có nắp đậy).\nc) Người ta đổ nước vào bằng 2/3 thể tích bể kính. Tính chiều cao mực nước." }
+    ]
+  },
+  6: {
+    part1: [
+      { question: "Câu 1: Đẳng thức nào sau đây thể hiện đúng tính chất của tỉ lệ thức a/b = c/d?", options: ["a · d = b · c", "a · c = b · d", "a/c = d/b", "a · b = c · d"], correct: 0 },
+      { question: "Câu 2: Tìm hai số m, n biết m/3 = n/4 và m + n = 35.", options: ["m = 20; n = 15", "m = 15; n = 20", "m = 10; n = 25", "m = 12; n = 16"], correct: 1 },
+      { question: "Câu 3: Hai đại lượng x và y tỉ lệ nghịch với nhau. Biết hệ số tỉ lệ là 20. Công thức liên hệ giữa y và x là:", options: ["y = 20x", "x = 20y", "y = 20/x", "y = x/20"], correct: 2 },
+      { question: "Câu 4: Để may xong một lô áo, 10 thợ may cần 12 ngày. Muốn hoàn thành trong 6 ngày thì cần tất cả bao nhiêu thợ may?", options: ["5 người", "15 người", "20 người", "24 người"], correct: 2 },
+      { question: "Câu 5: Đa thức H(x) = -5x³ + 2x² + x - 4 có hệ số của hạng tử bậc hai là:", options: ["-5", "2", "1", "-4"], correct: 1 },
+      { question: "Câu 6: Thực hiện phép chia đa thức (9x³ - 6x² + 3x) cho đơn thức 3x, ta thu được thương là:", options: ["3x² - 2x + 1", "3x² - 2x", "3x³ - 2x² + x", "6x² - 3x + 1"], correct: 0 },
+      { question: "Câu 7: Biến cố nào sau đây là biến cố không thể xảy ra?", options: ["Gieo đồng xu xuất hiện mặt sấp", "Tháng Ba có 32 ngày", "Năm 2030 là năm nhuận", "Tung xúc xắc xuất hiện mặt 6 chấm"], correct: 1 },
+      { question: "Câu 8: Một túi kín chứa 5 viên bi xanh và 4 viên bi đỏ. Rút ngẫu nhiên một viên bi. Xác suất để rút được viên bi xanh là:", options: ["4/9", "5/9", "5/4", "1/2"], correct: 1 },
+      { question: "Câu 9: Bộ ba độ dài đoạn thẳng nào sau đây KHÔNG thể là độ dài ba cạnh của một tam giác?", options: ["4 cm, 5 cm, 8 cm", "6 cm, 8 cm, 10 cm", "2 cm, 3 cm, 5 cm", "7 cm, 7 cm, 7 cm"], correct: 2 },
+      { question: "Câu 10: Cho tam giác ABC vuông tại A. Khẳng định nào sau đây là đúng?", options: ["Cạnh AB là cạnh lớn nhất.", "Cạnh AC là cạnh lớn nhất.", "Cạnh BC là cạnh lớn nhất.", "Ba cạnh bằng nhau."], correct: 2 },
+      { question: "Câu 11: Trong một tam giác, giao điểm của ba đường cao được gọi là:", options: ["Trọng tâm của tam giác", "Trực tâm của tam giác", "Tâm đường tròn nội tiếp tam giác", "Tâm đường tròn ngoại tiếp tam giác"], correct: 1 },
+      { question: "Câu 12: Cho tam giác MNP có hai đường trung tuyến MK và NH cắt nhau tại điểm G. Khẳng định nào sau đây là đúng?", options: ["GK = 1/3 MK", "MG = 1/3 MK", "GH = 2/3 NH", "NG = GH"], correct: 0 }
+    ],
+    part2: [
+      {
+        context: "Câu 13: Cho hai đa thức A(x) = x² - 4x + 3 và B(x) = x - 1. Các khẳng định sau là đúng hay sai?",
+        statements: [
+          { text: "a) Hệ số tự do của đa thức A(x) là 3.", correct: true },
+          { text: "b) x = 1 và x = 3 là hai nghiệm của đa thức A(x).", correct: true },
+          { text: "c) Đa thức tổng S(x) = A(x) + B(x) có kết quả thu gọn là x² - 3x + 2.", correct: true },
+          { text: "d) Thương của phép chia đa thức A(x) cho đa thức B(x) là x - 3.", correct: true }
+        ]
+      },
+      {
+        context: "Câu 14: Lăng trụ đứng tam giác có mặt đáy là tam giác vuông. Cạnh huyền bằng 13 cm, hai cạnh góc vuông là 5 cm và 12 cm. Chiều cao lăng trụ là 20 cm.",
+        statements: [
+          { text: "a) Hình lăng trụ đứng tam giác này có tất cả 9 cạnh.", correct: true },
+          { text: "b) Diện tích một mặt đáy của lăng trụ đứng là 60 cm².", correct: false },
+          { text: "c) Diện tích xung quanh của lăng trụ đứng là 600 cm².", correct: true },
+          { text: "d) Thể tích của lăng trụ đứng là 300 cm³.", correct: false }
+        ]
+      }
+    ],
+    part3: [
+      { question: "Câu 15: Tìm nghiệm của đa thức P(x) = -2x + 10.", correct: ["5", "x=5"] },
+      { question: "Câu 16: Tìm đa thức dư thu được sau khi thực hiện phép chia đa thức (x² - 5x + 7) cho đa thức (x - 1).", correct: ["3"] },
+      { question: "Câu 17: Một nhóm 15 học sinh được đánh số từ 1 đến 15. Tính xác suất để bạn được gọi có số thứ tự là số chẵn.", correct: ["7/15"] },
+      { question: "Câu 18: Một hộp giấy hình hộp chữ nhật dài 8 cm, rộng 5 cm, cao 3 cm. Tính thể tích hộp giấy (cm³).", correct: ["120", "120cm3"] }
+    ],
+    part4: [
+      { content: "Bài 1 (1,5 điểm): Cho hai đa thức M(x) = 3x³ - 2x² + x - 5 và N(x) = -3x³ + 4x² - 3x + 2.\na) Tính giá trị của đa thức M(x) tại x = 2.\nb) Tính đa thức H(x) = M(x) + N(x).\nc) Tìm hằng số m để đa thức E(x) = 2x² + 5x - m chia hết cho đa thức F(x) = x + 2." },
+      { content: "Bài 2 (1,5 điểm): Một hồ bơi có dạng hình hộp chữ nhật. Chiều dài bên trong hồ là 8 m, chiều rộng bên trong là 5 m và chiều cao bên trong là 3 m.\na) Tính diện tích mặt đáy của hồ bơi.\nb) Tính diện tích toàn bộ bề mặt bên trong cần dán gạch (bao gồm mặt đáy và 4 bức tường xung quanh).\nc) Người ta sử dụng các viên gạch hình vuông có kích thước 0,5 m x 0,5 m để dán kín bề mặt bên trong của hồ bơi. Hỏi cần sử dụng tất cả bao nhiêu viên gạch?" }
+    ]
+  },
+  7: {
+    part1: [
+      { question: "Câu 1: Từ đẳng thức 12 · 5 = 20 · 3, ta có thể lập được tỉ lệ thức nào sau đây?", options: ["12/20 = 3/5", "12/3 = 5/20", "20/12 = 5/3", "5/20 = 3/12"], correct: 0 },
+      { question: "Câu 2: Cho dãy tỉ số bằng nhau x/3 = y/4. Biết x + y = 28, giá trị của x và y lần lượt là:", options: ["x = 12; y = 16", "x = 16; y = 12", "x = 3; y = 4", "x = 21; y = 7"], correct: 0 },
+      { question: "Câu 3: Biết y và x tỉ lệ thuận theo hệ số k = 5. Khi x = 3 thì giá trị của y bằng:", options: ["y = 15", "y = 5/3", "y = 3/5", "y = 8"], correct: 0 },
+      { question: "Câu 4: Một đội thợ xây gồm 15 người dự định hoàn thành việc xây tường trong 12 ngày. Để hoàn thành trong 9 ngày, cần tất cả bao nhiêu thợ xây?", options: ["20 người", "18 người", "25 người", "30 người"], correct: 0 },
+      { question: "Câu 5: Đa thức P(x) = 3x⁵ - 2x² + 7x - 1 có hệ số tự do là:", options: ["3", "-2", "7", "-1"], correct: 3 },
+      { question: "Câu 6: Thực hiện phép nhân đơn thức 2x với đa thức (x² - 3), ta thu được kết quả là:", options: ["2x³ - 3", "2x³ - 6x", "2x² - 6x", "2x³ - 6"], correct: 1 },
+      { question: "Câu 7: Khi gieo một con xúc xắc cân đối một lần, biến cố nào sau đây là biến cố chắc chắn?", options: ["Xuất hiện mặt có 7 chấm", "Xuất hiện mặt có số chấm lớn hơn 6", "Xuất hiện mặt có số chấm nhỏ hơn 7", "Xuất hiện mặt có số chấm là số chẵn"], correct: 2 },
+      { question: "Câu 8: Một hộp kín chứa 4 tấm thẻ màu xanh và 6 tấm thẻ màu đỏ. Lấy ngẫu nhiên một tấm thẻ. Xác suất lấy được thẻ màu đỏ là:", options: ["2/5", "3/5", "4/10", "1/6"], correct: 1 },
+      { question: "Câu 9: Bộ ba độ dài đoạn thẳng nào sau đây có thể là độ dài ba cạnh của một tam giác?", options: ["3 cm, 4 cm, 6 cm", "2 cm, 3 cm, 5 cm", "1 cm, 2 cm, 4 cm", "4 cm, 5 cm, 10 cm"], correct: 0 },
+      { question: "Câu 10: Cho tam giác ABC có Góc A = 60°, Góc B = 70°. Khẳng định nào sau đây đúng về độ dài các cạnh?", options: ["AC > BC > AB", "AB > AC > BC", "AC > AB > BC", "BC > AC > AB"], correct: 0 },
+      { question: "Câu 11: Trong một tam giác, giao điểm của ba đường phân giác trong được gọi là:", options: ["Trọng tâm của tam giác", "Trực tâm của tam giác", "Tâm đường tròn ngoại tiếp tam giác", "Tâm đường tròn nội tiếp tam giác"], correct: 3 },
+      { question: "Câu 12: Cho tam giác MNP có đường trung tuyến MK, G là trọng tâm. Khẳng định nào sau đây đúng?", options: ["MG = 1/3 MK", "MG = 2/3 MK", "GK = 2/3 MK", "MG = GK"], correct: 1 }
+    ],
+    part2: [
+      {
+        context: "Câu 13: Cho hai đa thức A(x) = x² - 1 và B(x) = x + 1. Các khẳng định sau là đúng hay sai?",
+        statements: [
+          { text: "a) Hệ số tự do của đa thức A(x) là 1.", correct: false },
+          { text: "b) x = -1 là một nghiệm của đa thức A(x).", correct: true },
+          { text: "c) Đa thức A(x) - x · B(x) có kết quả thu gọn là -x - 1.", correct: true },
+          { text: "d) Thương của phép chia đa thức A(x) cho đa thức B(x) là x - 1.", correct: true }
+        ]
+      },
+      {
+        context: "Câu 14: Một lăng trụ đứng tam giác có hai mặt đáy là tam giác vuông. Cạnh huyền bằng 5 cm, hai cạnh góc vuông là 3 cm và 4 cm. Chiều cao lăng trụ là 8 cm.",
+        statements: [
+          { text: "a) Hình lăng trụ đứng tam giác này có tất cả 6 đỉnh và 5 mặt.", correct: true },
+          { text: "b) Diện tích một mặt đáy của lăng trụ đứng là 12 cm².", correct: false },
+          { text: "c) Diện tích xung quanh của lăng trụ đứng là 96 cm².", correct: true },
+          { text: "d) Thể tích của lăng trụ đứng là 48 cm³.", correct: true }
+        ]
+      }
+    ],
+    part3: [
+      { question: "Câu 15: Tìm nghiệm của đa thức P(x) = 2x - 8.", correct: ["4", "x=4"] },
+      { question: "Câu 16: Tìm hệ số của hạng tử chứa x trong đa thức thu được sau phép nhân (x - 1)(x² - 2x + 5).", correct: ["7"] },
+      { question: "Câu 17: Hộp đựng 10 tấm thẻ từ 1 đến 10. Tính xác suất lấy được tấm thẻ mang số nguyên tố.", correct: ["4/10", "2/5", "0.4", "40%"] },
+      { question: "Câu 18: Bể cá hình hộp chữ nhật dài 2m, rộng 1m, cao 1,5m. Thể tích bể cá là bao nhiêu mét khối?", correct: ["3", "3m3", "3 m³"] }
+    ],
+    part4: [
+      { content: "Bài 1 (1,5 điểm): Cho hai đa thức P(x) = 2x³ - x² + 5x - 3 và Q(x) = -2x³ + 2x² - 4x + 1.\na) Tính giá trị của đa thức P(x) tại x = 1.\nb) Tính đa thức tổng H(x) = P(x) + Q(x).\nc) Tìm hằng số m để đa thức M(x) = 2x² - 5x + m chia hết cho đa thức N(x) = x - 3." },
+      { content: "Bài 2 (1,5 điểm): Một hộp quà dạng hình hộp chữ nhật có kích thước chiều dài 20 cm, chiều rộng 15 cm và chiều cao 10 cm.\na) Tính diện tích mặt đáy của hộp quà đó.\nb) Tính thể tích của hộp quà đó.\nc) Người ta muốn xếp các khối rubik dạng hình lập phương có cạnh bằng 5 cm vào kín bên trong hộp quà đó. Hỏi cần chuẩn bị tất cả bao nhiêu khối rubik?" }
+    ]
+  },
+  8: {
+    part1: [
+      { question: "Câu 1: Từ đẳng thức 3 · 14 = 7 · 6, ta có thể lập được tỉ lệ thức nào sau đây?", options: ["3/6 = 7/14", "3/7 = 14/6", "14/3 = 6/7", "7/14 = 6/3"], correct: 0 },
+      { question: "Câu 2: Cho dãy tỉ số bằng nhau u/5 = v/2. Biết u - v = 15, giá trị của u và v lần lượt là:", options: ["u = 5; v = 2", "u = 25; v = 10", "u = 10; v = 25", "u = 15; v = 6"], correct: 1 },
+      { question: "Câu 3: Hai đại lượng y và x tỉ lệ nghịch với nhau. Khi x = 4 thì y = 6. Hệ số tỉ lệ của đại lượng y đối với x là:", options: ["24", "10", "3/2", "2/3"], correct: 0 },
+      { question: "Câu 4: Một xưởng mộc có 12 thợ may dự định may xong lô áo trong 5 ngày. Cần may xong trong 3 ngày thì cần tất cả bao nhiêu thợ may?", options: ["18 người", "15 người", "20 người", "24 người"], correct: 2 },
+      { question: "Câu 5: Bậc của đa thức Q(x) = -4x³ + 7x² - x + 4x³ - 5 sau khi thu gọn là:", options: ["3", "2", "1", "0"], correct: 1 },
+      { question: "Câu 6: Thực hiện phép tính chia đa thức (10x⁴ - 5x³ + 5x²) cho đơn thức 5x², ta thu được thương là:", options: ["2x² - x", "2x² - x + 1", "5x² - x + 1", "2x² + x + 1"], correct: 1 },
+      { question: "Câu 7: Biến cố nào sau đây là biến cố không thể xảy ra?", options: ["Mặt trời lặn ở hướng Tây", "Ngày mai trời sẽ có mưa", "Tháng Hai của năm không nhuận có 29 ngày", "Tung đồng xu xuất hiện mặt ngửa"], correct: 2 },
+      { question: "Câu 8: Một hộp đựng bút chứa 5 bút xanh và 3 bút đen. Rút ngẫu nhiên một chiếc bút. Xác suất để rút được bút màu xanh là:", options: ["5/3", "3/8", "5/8", "1/8"], correct: 2 },
+      { question: "Câu 9: Trong tam giác ABC, bất đẳng thức nào sau đây là đúng?", options: ["AB + AC < BC", "AB - AC > BC", "BC + AB > AC", "AC - BC = AB"], correct: 2 },
+      { question: "Câu 10: Cho tam giác DEF có DE = 4 cm, DF = 5 cm, EF = 7 cm. Khẳng định nào sau đây là đúng về các góc?", options: ["Góc D > Góc E > Góc F", "Góc E > Góc F > Góc D", "Góc D > Góc F > Góc E", "Góc F > Góc D > Góc E"], correct: 0 },
+      { question: "Câu 11: Trong một tam giác, trực tâm là giao điểm của ba đường:", options: ["Trung tuyến", "Phân giác", "Trung trực", "Cao"], correct: 3 },
+      { question: "Câu 12: Cho điểm M nằm trên tia phân giác của góc xOy. Kẻ MH vuông góc với Ox, MK vuông góc với Oy. Khẳng định nào sau đây đúng?", options: ["MH > MK", "MH = MK", "MH < MK", "Không thể so sánh"], correct: 1 }
+    ],
+    part2: [
+      {
+        context: "Câu 13: Cho hai đa thức C(x) = x² - 16 và D(x) = x + 4. Các khẳng định sau là đúng hay sai?",
+        statements: [
+          { text: "a) Bậc của đa thức C(x) là 2.", correct: true },
+          { text: "b) x = 4 là nghiệm duy nhất của đa thức C(x).", correct: false },
+          { text: "c) Đa thức hiệu C(x) - x · D(x) có kết quả thu gọn là -4x - 16.", correct: true },
+          { text: "d) Đa thức C(x) chia hết cho đa thức D(x).", correct: true }
+        ]
+      },
+      {
+        context: "Câu 14: Một lăng trụ đứng tứ giác có đáy là hình chữ nhật với kích thước chiều dài 6 cm và chiều rộng 4 cm. Chiều cao của lăng trụ đứng là 10 cm.",
+        statements: [
+          { text: "a) Lăng trụ đứng tứ giác này có tất cả 8 đỉnh và 12 cạnh.", correct: true },
+          { text: "b) Diện tích một mặt đáy của lăng trụ đứng này là 20 cm².", correct: false },
+          { text: "c) Diện tích xung quanh của lăng trụ đứng này là 200 cm².", correct: true },
+          { text: "d) Thể tích của lăng trụ đứng này là 240 cm³.", correct: true }
+        ]
+      }
+    ],
+    part3: [
+      { question: "Câu 15: Tìm nghiệm của đa thức E(x) = 3x + 15.", correct: ["-5", "x=-5"] },
+      { question: "Câu 16: Tìm hệ số của hạng tử chứa x² trong đa thức thu được sau phép nhân (x - 4)(x² + 2x - 3).", correct: ["-2"] },
+      { question: "Câu 17: Vòng quay có 8 ô từ 1 đến 8. Tính xác suất để mũi tên chỉ vào ô chứa số chia hết cho 4.", correct: ["2/8", "1/4", "0.25", "25%"] },
+      { question: "Câu 18: Một khối rubik có dạng hình lập phương với cạnh dài 7 cm. Tính diện tích toàn phần khối rubik (cm²).", correct: ["294", "294cm2"] }
+    ],
+    part4: [
+      { content: "Bài 1 (1,5 điểm): Cho hai đa thức U(x) = x³ - 3x² + 4x - 2 và V(x) = -x³ + 5x² - x + 6.\na) Tính giá trị của đa thức U(x) tại x = -1.\nb) Tính đa thức tổng T(x) = U(x) + V(x).\nc) Tìm hằng số b để đa thức Y(x) = 3x² - 7x + b chia hết cho đa thức Z(x) = x - 2." },
+      { content: "Bài 2 (1,5 điểm): Một khối gỗ có dạng hình hộp chữ nhật có chiều dài 15 dm, chiều rộng 10 dm và chiều cao 6 dm.\na) Tính diện tích mặt đáy của khối gỗ.\nb) Tính thể tích của khối gỗ đó.\nc) Biết mỗi dm³ gỗ nặng 1,5 kg. Người ta dùng xe đẩy để vận chuyển. Trọng tải tối đa mỗi xe đẩy là 2000 kg. Hỏi một xe có thể chở tối đa bao nhiêu khối gỗ như trên?" }
+    ]
+  },
+  9: {
+    part1: [
+      { question: "Câu 1: Đẳng thức nào sau đây thể hiện tính chất của dãy tỉ số bằng nhau a/b = c/d?", options: ["a/b = (a - c)/(b + d)", "a/b = (a + c)/(b + d)", "a/b = (a · c)/(b · d)", "a/b = (a - b)/(c - d)"], correct: 1 },
+      { question: "Câu 2: Cho m/3 = n/5 và n - m = 14. Giá trị của m là:", options: ["21", "35", "10", "15"], correct: 0 },
+      { question: "Câu 3: Công thức nào biểu diễn đại lượng m tỉ lệ nghịch với n theo hệ số tỉ lệ k = 10?", options: ["m = 10n", "m = n/10", "m · n = 10", "m + n = 10"], correct: 2 },
+      { question: "Câu 4: Dùng 3 xe tải loại nhỏ chở mất 8 chuyến. Nếu dùng xe tải lớn có sức chở gấp đôi thì phải chở bao nhiêu chuyến?", options: ["12 chuyến", "4 chuyến", "6 chuyến", "16 chuyến"], correct: 1 },
+      { question: "Câu 5: Đa thức F(x) = 2x⁴ - x³ + 5x² - 2x⁴ + 7 sau khi thu gọn có hệ số tự do là:", options: ["5", "-1", "7", "4"], correct: 2 },
+      { question: "Câu 6: Kết quả của phép trừ đa thức (5x² + 4x) cho đa thức (2x² - 3x) là:", options: ["3x² + x", "3x² + 7x", "7x² + x", "7x² + 7x"], correct: 1 },
+      { question: "Câu 7: Biến cố ngẫu nhiên là biến cố:", options: ["Chắc chắn không xảy ra.", "Chắc chắn xảy ra.", "Có thể xảy ra hoặc không xảy ra.", "Có xác suất bằng 0."], correct: 2 },
+      { question: "Câu 8: Một túi kín chứa 6 viên bi xanh và 4 viên bi trắng. Rút ngẫu nhiên một viên bi. Xác suất để rút được bi trắng là:", options: ["6/10", "4/10", "4/6", "10/4"], correct: 1 },
+      { question: "Câu 9: Trong một tam giác, tổng độ dài hai cạnh bất kỳ luôn:", options: ["Lớn hơn độ dài cạnh còn lại.", "Bằng độ dài cạnh còn lại.", "Nhỏ hơn độ dài cạnh còn lại.", "Lớn hơn nửa chu vi tam giác."], correct: 0 },
+      { question: "Câu 10: Cho tam giác ABC có Góc A = 80°, Góc B = 40°. Cạnh lớn nhất của tam giác ABC là:", options: ["Cạnh AB", "Cạnh AC", "Cạnh BC", "Không xác định được"], correct: 2 },
+      { question: "Câu 11: Trong một tam giác, điểm cách đều ba cạnh của tam giác là giao điểm của ba đường:", options: ["Trung tuyến", "Trung trực", "Cao", "Phân giác"], correct: 3 },
+      { question: "Câu 12: Cho tam giác DEF có hai đường trung tuyến DM và EN cắt nhau tại trọng tâm G. Khẳng định nào sau đây đúng?", options: ["GM = 1/2 DG", "GM = 1/3 DG", "GM = 2DG", "GM = DG"], correct: 0 }
+    ],
+    part2: [
+      {
+        context: "Câu 13: Cho hai đa thức H(x) = x³ + 8 và K(x) = x + 2. Các khẳng định sau là đúng hay sai?",
+        statements: [
+          { text: "a) Đa thức H(x) có bậc là 3.", correct: true },
+          { text: "b) x = 2 là một nghiệm của đa thức H(x).", correct: false },
+          { text: "c) Thương của phép chia đa thức H(x) cho đa thức K(x) là x² - 2x + 4.", correct: true },
+          { text: "d) Đa thức hiệu H(x) - x² · K(x) có giá trị tại x = 1 là 6.", correct: true }
+        ]
+      },
+      {
+        context: "Câu 14: Lăng trụ đứng tam giác có mặt đáy là tam giác vuông. Cạnh huyền bằng 10 cm, hai cạnh góc vuông là 6 cm và 8 cm. Chiều cao lăng trụ là 15 cm.",
+        statements: [
+          { text: "a) Lăng trụ đứng tam giác này có 3 mặt bên đều là hình chữ nhật.", correct: true },
+          { text: "b) Diện tích một mặt đáy của lăng trụ đứng là 48 cm².", correct: false },
+          { text: "c) Diện tích xung quanh của lăng trụ đứng này là 360 cm².", correct: true },
+          { text: "d) Thể tích của lăng trụ đứng này là 360 cm³.", correct: true }
+        ]
+      }
+    ],
+    part3: [
+      { question: "Câu 15: Tìm nghiệm của đa thức A(x) = 4x - 20.", correct: ["5", "x=5"] },
+      { question: "Câu 16: Tìm đa thức dư trong phép chia đa thức (2x² - 3x + 5) cho đa thức (x - 2).", correct: ["7"] },
+      { question: "Câu 17: Một lớp có 40 học sinh (18 nam, 22 nữ). Chọn ngẫu nhiên 1 bạn. Tính xác suất chọn được học sinh nữ.", correct: ["22/40", "11/20", "0.55", "55%"] },
+      { question: "Câu 18: Một hộp quà dạng hình lập phương cạnh 8 cm. Tính thể tích hộp quà đó (cm³).", correct: ["512", "512cm3"] }
+    ],
+    part4: [
+      { content: "Bài 1 (1,5 điểm): Cho hai đa thức C(x) = 2x³ - x² + 5x - 4 và D(x) = -2x³ + 4x² - 6x + 7.\na) Chứng tỏ x = 1 không phải là nghiệm của đa thức C(x).\nb) Tính đa thức tổng S(x) = C(x) + D(x).\nc) Tìm hằng số b để đa thức K(x) = 4x² - 9x + b chia hết cho đa thức L(x) = x - 2." },
+      { content: "Bài 2 (1,5 điểm): Một bể bơi gia đình dạng hình hộp chữ nhật có chiều dài 10 m, chiều rộng 4 m và chiều cao 2 m.\na) Tính diện tích mặt đáy của bể bơi.\nb) Tính diện tích cần dán gạch men chống thấm (đáy bể và 4 bức tường xung quanh).\nc) Biết mỗi giờ máy bơm bơm được 16 m³ nước. Hỏi cần bao nhiêu giờ để bơm đầy bể?" }
+    ]
+  },
+  10: {
+    part1: [
+      { question: "Câu 1: Từ đẳng thức 3 · 8 = 4 · 6, ta có thể lập được tỉ lệ thức nào sau đây?", options: ["3/8 = 4/6", "3/6 = 8/4", "3/4 = 6/8", "4/3 = 6/8"], correct: 2 },
+      { question: "Câu 2: Tìm hai số x, y biết x/2 = y/5 và y - x = 12.", options: ["x = 8; y = 20", "x = 10; y = 22", "x = 20; y = 8", "x = 6; y = 18"], correct: 0 },
+      { question: "Câu 3: Hai đại lượng x và y tỉ lệ thuận với nhau. Biết khi x = 4 thì y = 12. Công thức biểu diễn y theo x là:", options: ["y = 3x", "y = x/3", "y = 3/x", "x = 3y"], correct: 0 },
+      { question: "Câu 4: Để sơn ngôi nhà, 5 thợ sơn cần 8 ngày. Yêu cầu hoàn thành trong 4 ngày, hỏi cần huy động tất cả bao nhiêu thợ sơn?", options: ["2 người", "20 người", "15 người", "10 người"], correct: 3 },
+      { question: "Câu 5: Đa thức P(x) = 2x⁴ - 3x² + x³ - 2x⁴ + 5x - 1 sau khi thu gọn có hệ số cao nhất là:", options: ["2", "-3", "1", "5"], correct: 2 },
+      { question: "Câu 6: Thực hiện phép nhân đơn thức -2x với đa thức (x² - 4x + 3), ta thu được kết quả là:", options: ["-2x³ - 8x² - 6x", "-2x³ + 8x² - 6x", "-2x³ + 8x² + 6x", "-2x² + 8x - 6"], correct: 1 },
+      { question: "Câu 7: Biến cố nào sau đây là biến cố chắc chắn?", options: ["Tháng Hai của năm dương lịch có 30 ngày", "Ngày mai trời sẽ không mưa", "Gieo xúc xắc, xuất hiện mặt có số chấm lớn hơn 0", "Tung đồng xu xuất hiện mặt sấp"], correct: 2 },
+      { question: "Câu 8: Một hộp kín chứa 2 tấm thẻ màu xanh và 3 tấm thẻ màu đỏ. Lấy ngẫu nhiên một thẻ. Xác suất để lấy được thẻ màu xanh là:", options: ["2/3", "3/5", "1/2", "2/5"], correct: 3 },
+      { question: "Câu 9: Trong tam giác ABC, bất đẳng thức nào sau đây luôn đúng?", options: ["AB + AC < BC", "AB - AC > BC", "AC + BC > AB", "AC - BC = AB"], correct: 2 },
+      { question: "Câu 10: Cho tam giác MNP có Góc M = 40°, Góc N = 60°. Cạnh lớn nhất của tam giác MNP là:", options: ["Cạnh MN", "Cạnh NP", "Cạnh MP", "Không xác định được"], correct: 0 },
+      { question: "Câu 11: Trong một tam giác, trực tâm là giao điểm của ba đường:", options: ["Đường phân giác", "Đường trung tuyến", "Đường cao", "Đường trung trực"], correct: 2 },
+      { question: "Câu 12: Cho tam giác DEF có hai đường trung tuyến DI và EK cắt nhau tại điểm G. Khẳng định nào sau đây là đúng?", options: ["DG = 2GI", "DG = 1/2 DI", "EK = 2/3 EG", "GI = 2/3 DI"], correct: 0 }
+    ],
+    part2: [
+      {
+        context: "Câu 13: Cho hai đa thức C(x) = x² - 5x + 4 và D(x) = x - 1. Các khẳng định sau là đúng hay sai?",
+        statements: [
+          { text: "a) Đa thức C(x) có bậc là 2.", correct: true },
+          { text: "b) x = 1 không phải là nghiệm của đa thức C(x).", correct: false },
+          { text: "c) Đa thức hiệu C(x) - x · D(x) có kết quả thu gọn là -4x + 4.", correct: true },
+          { text: "d) Đa thức C(x) không chia hết cho đa thức D(x).", correct: false }
+        ]
+      },
+      {
+        context: "Câu 14: Lăng trụ đứng tứ giác có đáy là hình thoi với hai đường chéo dài 6 cm và 8 cm, cạnh hình thoi bằng 5 cm. Chiều cao lăng trụ là 12 cm.",
+        statements: [
+          { text: "a) Lăng trụ đứng tứ giác này có tất cả 6 mặt và 12 cạnh.", correct: true },
+          { text: "b) Diện tích một mặt đáy của lăng trụ đứng là 48 cm².", correct: false },
+          { text: "c) Diện tích xung quanh của lăng trụ đứng là 240 cm².", correct: true },
+          { text: "d) Thể tích của lăng trụ đứng là 288 cm³.", correct: true }
+        ]
+      }
+    ],
+    part3: [
+      { question: "Câu 15: Tìm nghiệm của đa thức A(x) = 3x - 12.", correct: ["4", "x=4"] },
+      { question: "Câu 16: Tìm hệ số của hạng tử chứa x trong đa thức thu được: (x - 2)(x² + 4x - 5).", correct: ["-13"] },
+      { question: "Câu 17: Vòng quay có 12 ô từ 1 đến 12. Tính xác suất mũi tên chỉ vào ô chứa số chia hết cho 4.", correct: ["3/12", "1/4", "0.25", "25%"] },
+      { question: "Câu 18: Hộp sữa hình hộp chữ nhật đáy 5 cm và 6 cm, cao 10 cm. Tính thể tích hộp sữa (cm³).", correct: ["300", "300cm3"] }
+    ],
+    part4: [
+      { content: "Bài 1 (1,5 điểm): Cho hai đa thức P(x) = 2x³ - 3x² + x - 5 và Q(x) = -2x³ + 4x² - 3x + 1.\na) Tính giá trị của đa thức P(x) tại x = 2.\nb) Tính đa thức tổng H(x) = P(x) + Q(x).\nc) Tìm hằng số a để đa thức M(x) = 3x² - 8x + a chia hết cho đa thức N(x) = x - 2." },
+      { content: "Bài 2 (1,5 điểm): Một khối bê tông có dạng hình hộp chữ nhật dài 2 m, rộng 1,5 m và cao 0,8 m.\na) Tính diện tích mặt đáy của khối bê tông.\nb) Tính thể tích của khối bê tông đó.\nc) Người ta muốn sơn chống thấm 4 mặt xung quanh. Biết chi phí sơn 35000 đồng/m². Tính tổng chi phí." }
+    ]
+  },
+  11: {
+    part1: [
+      { question: "Câu 1: Đẳng thức nào sau đây thể hiện đúng tính chất của tỉ lệ thức x/y = z/t?", options: ["x · y = z · t", "x · t = y · z", "x + t = y + z", "x - z = y - t"], correct: 1 },
+      { question: "Câu 2: Cho m/3 = n/7 và n - m = 16. Giá trị của m là:", options: ["12", "28", "21", "4"], correct: 0 },
+      { question: "Câu 3: Công thức nào biểu diễn đại lượng a tỉ lệ nghịch với b theo hệ số tỉ lệ k = 24?", options: ["a = 24b", "a = b/24", "a + b = 24", "a = 24/b"], correct: 3 },
+      { question: "Câu 4: Kho gạo đủ cho 120 người ăn trong 20 ngày. Nếu giảm còn 80 người thì gạo đủ ăn trong bao nhiêu ngày?", options: ["10 ngày", "30 ngày", "40 ngày", "15 ngày"], correct: 1 },
+      { question: "Câu 5: Đa thức Q(x) = 5x³ - 4x² + 7x - 5x³ + 2 sau khi thu gọn có hệ số tự do là:", options: ["5", "2", "7", "-4"], correct: 1 },
+      { question: "Câu 6: Kết quả của phép trừ đa thức (6x² - 3x) cho đa thức (2x² + 5x) là:", options: ["4x² + 2x", "4x² - 8x", "8x² + 2x", "8x² - 8x"], correct: 1 },
+      { question: "Câu 7: Biến cố ngẫu nhiên là biến cố:", options: ["Chắc chắn xảy ra.", "Không bao giờ xảy ra.", "Luôn luôn có xác suất bằng 1.", "Có thể xảy ra hoặc không xảy ra."], correct: 3 },
+      { question: "Câu 8: Một túi chứa 3 bi xanh, 4 bi đỏ và 5 bi vàng. Rút ngẫu nhiên một viên. Xác suất rút được bi đỏ là:", options: ["4/12", "3/12", "5/12", "1/3"], correct: 0 },
+      { question: "Câu 9: Trong tam giác ABC, bất đẳng thức nào sau đây luôn đúng?", options: ["AC - BC > AB", "AC + BC > AB", "AB + AC < BC", "AB - BC = AC"], correct: 1 },
+      { question: "Câu 10: Cho tam giác DEF có Góc D = 50°, Góc E = 60°. Cạnh lớn nhất của tam giác DEF là:", options: ["Cạnh EF", "Cạnh DF", "Cạnh DE", "Không xác định được"], correct: 2 },
+      { question: "Câu 11: Trong một tam giác, giao điểm của ba đường trung trực là:", options: ["Trọng tâm", "Trực tâm", "Tâm đường tròn nội tiếp", "Tâm đường tròn ngoại tiếp"], correct: 3 },
+      { question: "Câu 12: Điểm cách đều ba đỉnh của một tam giác là giao điểm của ba đường:", options: ["Phân giác", "Trung tuyến", "Trung trực", "Cao"], correct: 2 }
+    ],
+    part2: [
+      {
+        context: "Câu 13: Cho hai đa thức F(x) = x³ - 27 và G(x) = x - 3. Các khẳng định sau đúng hay sai?",
+        statements: [
+          { text: "a) Đa thức F(x) có bậc là 3.", correct: true },
+          { text: "b) x = -3 là một nghiệm của đa thức F(x).", correct: false },
+          { text: "c) Thương của phép chia F(x) cho G(x) là x² + 3x + 9.", correct: true },
+          { text: "d) Đa thức hiệu F(x) - x² · G(x) có giá trị tại x = 2 là -15.", correct: true }
+        ]
+      },
+      {
+        context: "Câu 14: Lăng trụ đứng tam giác có đáy là tam giác vuông (cạnh huyền 5 cm, hai cạnh góc vuông 3 cm, 4 cm). Chiều cao lăng trụ là 10 cm.",
+        statements: [
+          { text: "a) Lăng trụ đứng tam giác này có 3 mặt bên đều là hình chữ nhật.", correct: true },
+          { text: "b) Diện tích một mặt đáy của lăng trụ đứng là 12 cm².", correct: false },
+          { text: "c) Diện tích xung quanh của lăng trụ đứng này là 120 cm².", correct: true },
+          { text: "d) Thể tích của lăng trụ đứng này là 60 cm³.", correct: true }
+        ]
+      }
+    ],
+    part3: [
+      { question: "Câu 15: Tìm nghiệm của đa thức B(x) = 5x - 30.", correct: ["6", "x=6"] },
+      { question: "Câu 16: Tìm đa thức dư trong phép chia đa thức (x² - 6x + 10) cho đa thức (x - 2).", correct: ["2"] },
+      { question: "Câu 17: Một lớp có 45 học sinh (20 nam, 25 nữ). Tính xác suất để chọn ngẫu nhiên được một học sinh nam.", correct: ["20/45", "4/9"] },
+      { question: "Câu 18: Một khối gỗ hình lập phương có cạnh bằng 4 cm. Tính thể tích của khối gỗ đó (cm³).", correct: ["64", "64cm3"] }
+    ],
+    part4: [
+      { content: "Bài 1 (1,5 điểm): Cho hai đa thức A(x) = x³ - 4x² + 6x - 3 và B(x) = -x³ + 2x² - x + 5.\na) Chứng tỏ x = 1 là một nghiệm của đa thức A(x).\nb) Tính đa thức tổng S(x) = A(x) + B(x).\nc) Tìm hằng số b để đa thức P(x) = 3x² - 5x + b chia hết cho đa thức Q(x) = x - 1." },
+      { content: "Bài 2 (1,5 điểm): Một hồ cá cảnh hình hộp chữ nhật dài bên trong 1,5 m, rộng 0,8 m và cao 0,6 m.\na) Tính diện tích mặt đáy của hồ cá.\nb) Tính diện tích kính cần dùng để làm hồ (không có nắp đậy).\nc) Cần dùng vòi nước bơm đầy hồ, biết mỗi giờ vòi chảy 0,24 m³. Hỏi bao lâu hồ đầy?" }
+    ]
+  },
+  12: {
+    part1: [
+      { question: "Câu 1: Từ đẳng thức 5 · 12 = 6 · 10, ta có thể lập được tỉ lệ thức nào sau đây?", options: ["5/10 = 6/12", "5/6 = 12/10", "10/5 = 12/6", "6/5 = 12/10"], correct: 0 },
+      { question: "Câu 2: Cho dãy tỉ số bằng nhau x/4 = y/7. Biết y - x = 15, giá trị của x và y lần lượt là:", options: ["x = 28; y = 13", "x = 20; y = 35", "x = 35; y = 20", "x = 4; y = 7"], correct: 1 },
+      { question: "Câu 3: Hai đại lượng a và b tỉ lệ thuận với nhau. Biết khi a = 6 thì b = 18. Công thức biểu diễn b theo a là:", options: ["b = a/3", "b = 3a", "b = 3/a", "a = 3b"], correct: 1 },
+      { question: "Câu 4: Để thu hoạch một cánh đồng lúa, 8 máy gặt cần làm việc trong 5 ngày. Nếu muốn thu hoạch xong trong 4 ngày thì cần phải có tất cả bao nhiêu máy gặt?", options: ["10 máy", "6 máy", "12 máy", "16 máy"], correct: 0 },
+      { question: "Câu 5: Đa thức P(x) = -3x⁴ + 5x² - x + 3x⁴ - 6 sau khi thu gọn có hệ số cao nhất là:", options: ["-3", "5", "3", "-6"], correct: 1 },
+      { question: "Câu 6: Thực hiện phép nhân đơn thức -3x với đa thức (2x² - x + 4), ta thu được kết quả là:", options: ["-6x³ + 3x² - 12x", "-6x³ - 3x² - 12x", "-6x³ + 3x² + 12x", "-6x² + 3x - 12"], correct: 0 },
+      { question: "Câu 7: Biến cố nào sau đây là biến cố chắc chắn?", options: ["Gieo đồng xu xuất hiện mặt sấp", "Tháng Tám có 31 ngày", "Ngày mai trời sẽ lạnh", "Tung xúc xắc xuất hiện mặt 7 chấm"], correct: 1 },
+      { question: "Câu 8: Một hộp chứa 4 viên bi trắng, 3 viên bi đen và 2 viên bi đỏ. Lấy ngẫu nhiên một viên bi. Xác suất để lấy được viên bi trắng là:", options: ["4/5", "3/9", "4/9", "2/9"], correct: 2 },
+      { question: "Câu 9: Bộ ba độ dài đoạn thẳng nào sau đây KHÔNG thể là ba cạnh của một tam giác?", options: ["5 cm, 6 cm, 10 cm", "2 cm, 4 cm, 7 cm", "3 cm, 4 cm, 5 cm", "8 cm, 8 cm, 8 cm"], correct: 1 },
+      { question: "Câu 10: Trong tam giác MNP, tổng số đo ba góc Góc M + Góc N + Góc P bằng:", options: ["90°", "360°", "180°", "120°"], correct: 2 },
+      { question: "Câu 11: Trong một tam giác, giao điểm của ba đường phân giác trong được gọi là:", options: ["Trọng tâm của tam giác", "Trực tâm của tam giác", "Tâm đường tròn ngoại tiếp tam giác", "Tâm đường tròn nội tiếp tam giác"], correct: 3 },
+      { question: "Câu 12: Cho tam giác ABC có đường trung tuyến AM. Gọi G là trọng tâm của tam giác. Khẳng định nào sau đây là đúng?", options: ["AG = 1/3 AM", "GM = 1/2 AG", "AG = 2AM", "GM = 2/3 AM"], correct: 1 }
+    ],
+    part2: [
+      {
+        context: "Câu 13: Cho hai đa thức C(x) = x² - 36 và D(x) = x + 6. Các khẳng định sau là đúng hay sai?",
+        statements: [
+          { text: "a) Bậc của đa thức C(x) là 2.", correct: true },
+          { text: "b) Đa thức C(x) không có nghiệm nào.", correct: false },
+          { text: "c) Kết quả của phép tính C(x) - x · D(x) là -6x - 36.", correct: true },
+          { text: "d) Phép chia đa thức C(x) cho D(x) có số dư là 0.", correct: true }
+        ]
+      },
+      {
+        context: "Câu 14: Một lăng trụ đứng tứ giác có đáy là hình vuông cạnh dài 6 cm. Chiều cao của lăng trụ đứng là 10 cm.",
+        statements: [
+          { text: "a) Hình lăng trụ đứng tứ giác có tất cả 8 đỉnh.", correct: true },
+          { text: "b) Chu vi mặt đáy của hình lăng trụ đứng là 36 cm.", correct: false },
+          { text: "c) Diện tích xung quanh của lăng trụ đứng là 240 cm².", correct: true },
+          { text: "d) Thể tích của lăng trụ đứng là 360 cm³.", correct: true }
+        ]
+      }
+    ],
+    part3: [
+      { question: "Câu 15: Tìm nghiệm của đa thức P(x) = 2x + 14.", correct: ["-7", "x=-7"] },
+      { question: "Câu 16: Tìm hệ số của hạng tử chứa x trong đa thức thu được sau phép nhân (3x + 1)(x² - 2x + 4).", correct: ["10"] },
+      { question: "Câu 17: Hộp đựng 25 tấm thẻ từ 1 đến 25. Tính xác suất lấy được thẻ mang số chia hết cho 6.", correct: ["4/25", "0.16", "16%"] },
+      { question: "Câu 18: Một khối rubik lập phương cạnh 9 cm. Tính diện tích xung quanh của khối rubik đó (cm²).", correct: ["324", "324cm2"] }
+    ],
+    part4: [
+      { content: "Bài 1 (1,5 điểm): Cho đa thức A(x) = x³ - 2x² + 4x - 3 và B(x) = x³ + 3x² - x + 5.\na) Tính giá trị của đa thức A(x) tại x = -1.\nb) Tính đa thức H(x) = A(x) - B(x).\nc) Tìm hằng số a để đa thức E(x) = 4x² - 5x + a chia hết cho đa thức F(x) = x - 2." },
+      { content: "Bài 2 (1,5 điểm): Một bể kính nuôi cá dạng hình hộp chữ nhật dài 25 cm, rộng 15 cm và cao 12 cm.\na) Tính thể tích của bể kính đó.\nb) Tính diện tích kính dùng để làm bể (bể không có nắp đậy).\nc) Người ta đổ nước vào bể sao cho thể tích nước bằng 3/4 thể tích của bể kính. Tính chiều cao của mực nước trong bể." }
+    ]
+  },
+  13: {
+    part1: [
+      { question: "Câu 1: Từ đẳng thức 3 · 20 = 4 · 15, ta có thể lập được tỉ lệ thức nào sau đây?", options: ["3/15 = 4/20", "3/4 = 15/20", "20/3 = 4/15", "15/20 = 3/4"], correct: 1 },
+      { question: "Câu 2: Cho dãy tỉ số bằng nhau x/5 = y/3. Biết x - y = 14, giá trị của x và y lần lượt là:", options: ["x = 25; y = 11", "x = 35; y = 21", "x = 10; y = -4", "x = 15; y = 9"], correct: 1 },
+      { question: "Câu 3: Hai đại lượng x và y tỉ lệ thuận với nhau. Khi x = 6 thì y = 18. Công thức biểu diễn mối liên hệ giữa y và x là:", options: ["y = x/3", "y = 3x", "y = x + 12", "y = 3/x"], correct: 1 },
+      { question: "Câu 4: Một xưởng cần 15 thợ may làm việc liên tục trong 8 ngày. Do cần giao hàng gấp trong 6 ngày, xưởng cần huy động tất cả bao nhiêu thợ may?", options: ["24 thợ may", "18 thợ may", "20 thợ may", "12 thợ may"], correct: 2 },
+      { question: "Câu 5: Đa thức Q(x) = 7x³ - 2x² + 5x - 7x³ + 4 sau khi thu gọn có bậc là:", options: ["3", "2", "1", "0"], correct: 1 },
+      { question: "Câu 6: Thực hiện phép nhân đơn thức 4x với đa thức (x² - 2x + 3), ta thu được đa thức kết quả là:", options: ["4x³ - 8x² + 12x", "4x³ - 8x² + 3", "4x³ - 2x + 12", "4x² - 8x + 12"], correct: 0 },
+      { question: "Câu 7: Trong các biến cố sau đây, biến cố nào là biến cố chắc chắn xảy ra?", options: ["Ngày mai, nhiệt độ ngoài trời tại Hà Nội sẽ là 10°C", "Khi gieo một con xúc xắc cân đối, xuất hiện mặt 7 chấm", "Tháng Năm của năm dương lịch có 31 ngày", "Rút ngẫu nhiên một lá bài được lá Át"], correct: 2 },
+      { question: "Câu 8: Một hộp kín đựng 4 quả bóng xanh và 5 quả bóng đỏ. Lấy ngẫu nhiên một quả bóng từ hộp. Xác suất để lấy được quả bóng màu đỏ là:", options: ["4/9", "5/9", "4/5", "5/4"], correct: 1 },
+      { question: "Câu 9: Bộ ba độ dài đoạn thẳng nào sau đây có thể là ba cạnh của một tam giác?", options: ["3 cm, 4 cm, 8 cm", "2 cm, 5 cm, 7 cm", "4 cm, 6 cm, 9 cm", "1 cm, 2 cm, 4 cm"], correct: 2 },
+      { question: "Câu 10: Cho tam giác MNP có các góc thỏa mãn Góc M = 50°, Góc N = 70°. Khẳng định nào sau đây đúng về độ dài các cạnh?", options: ["MP > NP > MN", "MN > MP > NP", "MP > MN > NP", "NP > MP > MN"], correct: 1 },
+      { question: "Câu 11: Điểm cách đều ba cạnh của một tam giác là giao điểm của ba đường nào trong tam giác đó?", options: ["Ba đường cao", "Ba đường trung trực", "Ba đường trung tuyến", "Ba đường phân giác"], correct: 3 },
+      { question: "Câu 12: Cho tam giác ABC có đường trung tuyến AM. Gọi G là trọng tâm của tam giác ABC. Khẳng định nào sau đây là đúng?", options: ["AG = 1/3 AM", "GM = 1/2 AG", "AG = 1/2 AM", "GM = 2/3 AM"], correct: 1 }
+    ],
+    part2: [
+      {
+        context: "Câu 13: Cho hai đa thức F(x) = x² - 6x + 5 và G(x) = x - 1. Các khẳng định sau là đúng hay sai?",
+        statements: [
+          { text: "a) Hệ số tự do của đa thức F(x) là 5.", correct: true },
+          { text: "b) Đa thức F(x) có nghiệm duy nhất là x = 1.", correct: false },
+          { text: "c) Đa thức S(x) = F(x) + x · G(x) có kết quả thu gọn là 2x² - 7x + 5.", correct: true },
+          { text: "d) Đa thức F(x) chia hết cho đa thức G(x).", correct: true }
+        ]
+      },
+      {
+        context: "Câu 14: Lăng trụ đứng tam giác có hai mặt đáy là tam giác vuông. Cạnh huyền bằng 13 cm, một cạnh góc vuông là 5 cm, cạnh còn lại là 12 cm. Chiều cao lăng trụ là 10 cm.",
+        statements: [
+          { text: "a) Lăng trụ đứng tam giác này có tất cả 6 đỉnh và 9 cạnh.", correct: true },
+          { text: "b) Chu vi một mặt đáy của lăng trụ đứng là 30 cm.", correct: true },
+          { text: "c) Diện tích xung quanh của lăng trụ đứng này là 150 cm².", correct: false },
+          { text: "d) Thể tích của lăng trụ đứng này là 300 cm³.", correct: true }
+        ]
+      }
+    ],
+    part3: [
+      { question: "Câu 15: Tìm nghiệm của đa thức A(x) = 4x - 24.", correct: ["6", "x=6"] },
+      { question: "Câu 16: Tìm hệ số của hạng tử chứa x trong đa thức thu gọn của phép nhân (x - 3)(2x² + x - 4).", correct: ["-7"] },
+      { question: "Câu 17: Vòng quay có 15 ô từ 1 đến 15. Tính xác suất để khi vòng quay dừng lại, mũi tên chỉ vào ô chứa số chia hết cho 3.", correct: ["5/15", "1/3"] },
+      { question: "Câu 18: Một hộp đựng đồ dạng hình lập phương có độ dài cạnh bằng 8 cm. Tính thể tích của chiếc hộp đó (cm³).", correct: ["512", "512cm3"] }
+    ],
+    part4: [
+      { content: "Bài 1 (1,5 điểm): Cho hai đa thức P(x) = x³ - 3x² + 5x - 2 và Q(x) = -x³ + 4x² - 2x + 6.\na) Chứng tỏ x = 1 không phải là nghiệm của đa thức P(x).\nb) Tính đa thức tổng H(x) = P(x) + Q(x).\nc) Tìm điều kiện của hằng số m để đa thức M(x) = 3x² - 7x + m chia hết cho đa thức N(x) = x - 2." },
+      { content: "Bài 2 (1,5 điểm): Một thùng bìa carton có dạng hình hộp chữ nhật dài 50 cm, rộng 40 cm và cao 30 cm.\na) Tính diện tích mặt đáy của thùng carton.\nb) Tính diện tích bìa dùng để làm chiếc thùng đó (thùng có nắp đậy kín).\nc) Người ta muốn đóng gói các hộp mứt dạng hình lập phương có cạnh 10 cm vào đầy kín bên trong thùng carton đó. Hỏi cần bao nhiêu hộp mứt?" }
+    ]
+  },
+  14: {
+    part1: [
+      { question: "Câu 1: Từ tỉ lệ thức a/b = c/d (với a, b, c, d ≠ 0), đẳng thức nào sau đây luôn đúng?", options: ["a · c = b · d", "a · d = b · c", "a + c = b + d", "a - d = b - c"], correct: 1 },
+      { question: "Câu 2: Cho hai số u, v thỏa mãn u/7 = v/4 và u - v = 21. Giá trị của v là:", options: ["v = 49", "v = 12", "v = 28", "v = 7"], correct: 2 },
+      { question: "Câu 3: Hai đại lượng m và n tỉ lệ nghịch với nhau. Khi m = 4 thì n = 9. Công thức biểu diễn n theo m là:", options: ["n = 36m", "n = m/36", "n = 36/m", "m = 36n"], correct: 2 },
+      { question: "Câu 4: Để thu hoạch xong cánh đồng, 12 máy thu hoạch làm liên tục trong 5 ngày. Nếu muốn thu hoạch xong trong 3 ngày thì cần tất cả bao nhiêu máy?", options: ["15 máy", "20 máy", "18 máy", "24 máy"], correct: 1 },
+      { question: "Câu 5: Bậc của đa thức A(x) = 4x⁵ - 2x³ + 7x² - 4x⁵ + x - 8 sau khi thu gọn là:", options: ["5", "3", "2", "1"], correct: 1 },
+      { question: "Câu 6: Thực hiện phép chia đa thức (15x³ - 10x² + 5x) cho đơn thức 5x, ta thu được đa thức thương là:", options: ["3x² - 2x + 1", "3x² - 2x", "10x² - 5x + 1", "3x³ - 2x² + x"], correct: 0 },
+      { question: "Câu 7: Trong các biến cố sau, biến cố nào là biến cố không thể xảy ra?", options: ["Mặt trời mọc ở hướng Tây", "Ngày mai trời sẽ có nắng", "Năm sau là năm nhuận", "Tung đồng xu xuất hiện mặt ngửa"], correct: 0 },
+      { question: "Câu 8: Một túi kín chứa 6 quả bóng màu vàng và 4 quả bóng màu trắng. Lấy ngẫu nhiên một quả bóng. Xác suất để lấy được quả bóng màu vàng là:", options: ["2/5", "3/5", "4/6", "1/10"], correct: 1 },
+      { question: "Câu 9: Trong tam giác DEF, bất đẳng thức nào sau đây là sai?", options: ["DE + EF > DF", "DF - EF < DE", "DE + DF < EF", "EF - DE < DF"], correct: 2 },
+      { question: "Câu 10: Cho tam giác ABC có Góc A = 90°, Góc C = 30°. Khẳng định nào sau đây là đúng về các cạnh của tam giác ABC?", options: ["BC > AB > AC", "BC > AC > AB", "AC > BC > AB", "AB > BC > AC"], correct: 1 },
+      { question: "Câu 11: Trong một tam giác, trực tâm là giao điểm của ba đường:", options: ["Phân giác", "Cao", "Trung tuyến", "Trung trực"], correct: 1 },
+      { question: "Câu 12: Cho điểm I nằm trên đường trung trực của đoạn thẳng MN. Khẳng định nào sau đây luôn đúng?", options: ["IM > IN", "IM < IN", "IM = IN", "IM = 1/2 IN"], correct: 2 }
+    ],
+    part2: [
+      {
+        context: "Câu 13: Cho hai đa thức C(x) = x² - 8x + 15 và D(x) = x - 3. Các khẳng định sau là đúng hay sai?",
+        statements: [
+          { text: "a) Hệ số cao nhất của đa thức C(x) là 15.", correct: false },
+          { text: "b) x = 3 là một nghiệm của đa thức C(x).", correct: true },
+          { text: "c) Đa thức hiệu M(x) = C(x) - x · D(x) có kết quả thu gọn là -5x + 15.", correct: true },
+          { text: "d) Thương của phép chia đa thức C(x) cho đa thức D(x) là x - 5.", correct: true }
+        ]
+      },
+      {
+        context: "Câu 14: Lăng trụ đứng tứ giác có đáy là hình thoi với hai đường chéo dài 10 cm và 24 cm, cạnh hình thoi dài 13 cm. Chiều cao lăng trụ đứng là 20 cm.",
+        statements: [
+          { text: "a) Hình lăng trụ đứng tứ giác này có tất cả 6 mặt.", correct: true },
+          { text: "b) Chu vi một mặt đáy của lăng trụ đứng là 52 cm.", correct: true },
+          { text: "c) Diện tích xung quanh của lăng trụ đứng là 1040 cm².", correct: true },
+          { text: "d) Thể tích của lăng trụ đứng là 1200 cm³.", correct: false }
+        ]
+      }
+    ],
+    part3: [
+      { question: "Câu 15: Tìm nghiệm của đa thức B(x) = 6x + 42.", correct: ["-7", "x=-7"] },
+      { question: "Câu 16: Tìm đa thức dư trong phép chia đa thức (x² - 7x + 15) cho đa thức (x - 4).", correct: ["3"] },
+      { question: "Câu 17: Một đội văn nghệ có 24 học sinh (10 nam, 14 nữ). Chọn ngẫu nhiên 1 bạn. Tính xác suất chọn được học sinh nữ.", correct: ["14/24", "7/12"] },
+      { question: "Câu 18: Hộp giấy lập phương cạnh 12 cm. Tính diện tích toàn phần của hộp giấy đó (cm²).", correct: ["864", "864cm2"] }
+    ],
+    part4: [
+      { content: "Bài 1 (1,5 điểm): Cho hai đa thức F(x) = 3x³ - x² + 6x - 4 và G(x) = -3x³ + 2x² - 4x + 1.\na) Tính giá trị của đa thức F(x) tại x = -1.\nb) Tính đa thức tổng K(x) = F(x) + G(x).\nc) Tìm hằng số b để đa thức E(x) = 2x² + 5x + b chia hết cho đa thức H(x) = x + 3." },
+      { content: "Bài 2 (1,5 điểm): Khối kim loại hình hộp chữ nhật dài 25 cm, rộng 16 cm và cao 10 cm.\na) Tính diện tích mặt đáy của khối kim loại.\nb) Tính thể tích của khối kim loại đó.\nc) Biết mỗi cm³ nặng 8g. Đúc thành các viên tạ nhỏ 400g mỗi viên. Hỏi đúc được tất cả bao nhiêu viên tạ?" }
+    ]
+  },
+  15: {
+    part1: [
+      { question: "Câu 1: Đẳng thức nào sau đây thể hiện đúng tính chất của dãy tỉ số bằng nhau a/b = c/d?", options: ["a/b = (a - c)/(b + d)", "a/b = (a · c)/(b · d)", "a/b = (a + c)/(b + d)", "a/b = (a - b)/(c - d)"], correct: 2 },
+      { question: "Câu 2: Tìm hai số u, v biết u/8 = v/5 và u - v = 12.", options: ["u = 32; v = 20", "u = 40; v = 28", "u = 24; v = 15", "u = 8; v = 5"], correct: 0 },
+      { question: "Câu 3: Hai đại lượng a và b tỉ lệ nghịch với nhau. Khi a = 5 thì b = 10. Hệ số tỉ lệ của a đối với b là:", options: ["2", "50", "1/2", "15"], correct: 1 },
+      { question: "Câu 4: Một xưởng mộc có 18 thợ mộc dự định hoàn thành việc trong 10 ngày. Muốn hoàn thành công việc đó chỉ trong 6 ngày thì xưởng cần tất cả bao nhiêu thợ?", options: ["25 thợ mộc", "30 thợ mộc", "20 thợ mộc", "36 thợ mộc"], correct: 1 },
+      { question: "Câu 5: Đa thức M(x) = 5x³ - 3x² + 8x - 5x³ + x² - 2 sau khi thu gọn có hệ số của hạng tử bậc hai là:", options: ["-3", "2", "-2", "8"], correct: 2 },
+      { question: "Câu 6: Thực hiện phép trừ đa thức (7x² + 5x) cho đa thức (3x² - 2x), ta thu được kết quả là:", options: ["4x² + 3x", "4x² + 7x", "10x² + 3x", "10x² + 7x"], correct: 1 },
+      { question: "Câu 7: Trong các biến cố sau, biến cố nào là biến cố ngẫu nhiên?", options: ["Gieo đồng xu xuất hiện mặt sấp", "Mặt trời mọc ở hướng Đông", "Tháng Hai của năm không nhuận có 29 ngày", "Tung xúc xắc xuất hiện mặt 8 chấm"], correct: 0 },
+      { question: "Câu 8: Một túi kín chứa 5 quả bóng màu vàng và 3 quả bóng màu xanh. Lấy ngẫu nhiên một quả bóng. Xác suất để lấy được quả bóng màu xanh là:", options: ["5/8", "3/8", "3/5", "1/8"], correct: 1 },
+      { question: "Câu 9: Trong một tam giác, độ dài một cạnh bất kỳ luôn:", options: ["Lớn hơn tổng độ dài hai cạnh còn lại.", "Bằng tổng độ dài hai cạnh còn lại.", "Nhỏ hơn hiệu độ dài hai cạnh còn lại.", "Nhỏ hơn tổng độ dài hai cạnh còn lại."], correct: 3 },
+      { question: "Câu 10: Cho tam giác DEF có DE = 4 cm, EF = 6 cm, DF = 5 cm. Khẳng định nào sau đây đúng về các góc của tam giác DEF?", options: ["Góc D > Góc E > Góc F", "Góc D > Góc F > Góc E", "Góc F > Góc D > Góc E", "Góc E > Góc D > Góc F"], correct: 1 },
+      { question: "Câu 11: Điểm cách đều ba cạnh của một tam giác là giao điểm của ba đường:", options: ["Phân giác", "Trung trực", "Cao", "Trung tuyến"], correct: 0 },
+      { question: "Câu 12: Cho tam giác ABC có đường trung tuyến AM và G là trọng tâm. Khẳng định nào sau đây là đúng?", options: ["GM = 1/2 AG", "GM = 2AG", "AG = 1/3 AM", "GM = 2/3 AM"], correct: 0 }
+    ],
+    part2: [
+      {
+        context: "Câu 13: Cho hai đa thức M(x) = x³ - 8 và N(x) = x - 2. Các khẳng định sau là đúng hay sai?",
+        statements: [
+          { text: "a) Đa thức M(x) có bậc là 3.", correct: true },
+          { text: "b) x = 2 là một nghiệm của đa thức M(x).", correct: true },
+          { text: "c) Thương của phép chia đa thức M(x) cho đa thức N(x) là x² + 4.", correct: false },
+          { text: "d) Giá trị của biểu thức M(x) - x² · N(x) tại x = 1 là -5.", correct: false }
+        ]
+      },
+      {
+        context: "Câu 14: Lăng trụ đứng tam giác có hai mặt đáy là tam giác vuông. Cạnh huyền bằng 10 cm, hai cạnh góc vuông là 6 cm và 8 cm. Chiều cao lăng trụ là 12 cm.",
+        statements: [
+          { text: "a) Lăng trụ đứng tam giác này có 3 mặt bên đều là hình chữ nhật.", correct: true },
+          { text: "b) Diện tích một mặt đáy của lăng trụ đứng là 48 cm².", correct: false },
+          { text: "c) Diện tích xung quanh của lăng trụ đứng này là 288 cm².", correct: true },
+          { text: "d) Thể tích của lăng trụ đứng này là 288 cm³.", correct: true }
+        ]
+      }
+    ],
+    part3: [
+      { question: "Câu 15: Tìm nghiệm của đa thức Q(x) = 5x - 35.", correct: ["7", "x=7"] },
+      { question: "Câu 16: Tìm đa thức dư trong phép chia đa thức (x² - 4x + 9) cho đa thức (x - 3).", correct: ["6"] },
+      { question: "Câu 17: Một lớp có 40 học sinh (18 nam, 22 nữ). Tính xác suất để bạn được chọn là học sinh nam.", correct: ["18/40", "9/20", "0.45", "45%"] },
+      { question: "Câu 18: Một hộp giấy có dạng hình lập phương với cạnh bằng 10 cm. Tính thể tích hộp giấy đó (cm³).", correct: ["1000", "1000cm3"] }
+    ],
+    part4: [
+      { content: "Bài 1 (1,5 điểm): Cho hai đa thức C(x) = 3x³ - x² + 4x - 6 và D(x) = -3x³ + 2x² - 5x + 8.\na) Tính giá trị của C(1). Nếu ra 0, hãy chứng minh x = 1 là nghiệm của đa thức C(x).\nb) Tính đa thức tổng S(x) = C(x) + D(x).\nc) Tìm hằng số b để đa thức K(x) = 5x² - 8x + b chia hết cho đa thức L(x) = x - 1." },
+      { content: "Bài 2 (1,5 điểm): Một bể bơi gia đình có dạng hình hộp chữ nhật. Chiều dài bên trong 15 m, chiều rộng 8 m và chiều cao 2 m.\na) Tính diện tích mặt đáy của bể bơi.\nb) Tính diện tích xung quanh của mặt trong bể bơi.\nc) Cần lát gạch men đáy bể bằng các viên gạch hình vuông cạnh 0,5 m. Hỏi cần bao nhiêu viên gạch?" }
+    ]
+  }
+};
+
+const EXAM_TIME_MINUTES = 90; // Thời gian 90 phút theo đề bài
+
+export default function App() {
+  const [user, setUser] = useState(null); 
+  const [view, setView] = useState('login'); 
+  const [studentName, setStudentName] = useState('');
+  
+  // Student Login States
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [accounts, setAccounts] = useState([]);
+  
+  const [teacherCode, setTeacherCode] = useState('');
+  const [loginTab, setLoginTab] = useState('student'); 
+  const [selectedExamId, setSelectedExamId] = useState(1);
+
+  // States lưu đáp án theo từng phần
+  const [ansPart1, setAnsPart1] = useState({});
+  const [ansPart2, setAnsPart2] = useState({}); 
+  const [ansPart3, setAnsPart3] = useState({});
+
+  const [timeLeft, setTimeLeft] = useState(EXAM_TIME_MINUTES * 60);
+  const [isExamActive, setIsExamActive] = useState(false);
+  const [isMatchMode, setIsMatchMode] = useState(false);
+  const [isMusicPlaying, setIsMusicPlaying] = useState(true);
+  const [examResult, setExamResult] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Thêm state lưu các câu sai của học sinh
+  const [studentWrongQuestions, setStudentWrongQuestions] = useState([]);
+  const [globalLeaderboard, setGlobalLeaderboard] = useState([]);
+
+  // Teacher Dashboard States
+  const [teacherTab, setTeacherTab] = useState('scores'); 
+  const [leaderboard, setLeaderboard] = useState([]);
+  const [filterExamId, setFilterExamId] = useState('all');
+  
+  // New account form states
+  const [newAccName, setNewAccName] = useState('');
+  const [newAccUser, setNewAccUser] = useState('');
+  const [newAccPass, setNewAccPass] = useState('');
+  const [newAccClass, setNewAccClass] = useState('');
+
+  // Bulk account creation states
+  const [accCreateMode, setAccCreateMode] = useState('single');
+  const [bulkNames, setBulkNames] = useState('');
+  const [bulkPassword, setBulkPassword] = useState('123456');
+  const [bulkClass, setBulkClass] = useState('');
+
+  // Match Room States
+  const [rooms, setRooms] = useState([]);
+  const [currentRoom, setCurrentRoom] = useState(null);
+
+  const audioRef = useRef(null);
+  
+  // Xác định dữ liệu đề bài dựa trên lựa chọn (Đề thường hoặc Đề ôn tập lỗi sai)
+  const isReviewMode = selectedExamId === 'review';
+  let currentQuizData = { part1: [], part2: [], part3: [], part4: [] };
+
+  if (isReviewMode) {
+    studentWrongQuestions.forEach(wq => {
+      // Bảo vệ lỗi dữ liệu cũ
+      if (!wq || typeof wq !== 'object' || !wq.part || !examBank[wq.originalExamId]) return; 
+
+      const originalExam = examBank[wq.originalExamId];
+      if (originalExam && originalExam[wq.part] && originalExam[wq.part][wq.qIdx]) {
+        currentQuizData[wq.part].push({
+          ...originalExam[wq.part][wq.qIdx],
+          originalExamId: wq.originalExamId,
+          originalQIdx: wq.qIdx
+        });
+      }
+    });
+    if (currentQuizData.part4.length === 0) {
+      currentQuizData.part4.push({ content: "Phần tự luận không có trong bài ôn tập lỗi sai. Hãy tập trung vào các câu trắc nghiệm bạn đã làm sai nhé!" });
+    }
+  } else {
+    currentQuizData = examBank[selectedExamId] || { part1: [], part2: [], part3: [], part4: [] };
+  }
+
+  // Auth setup
+  useEffect(() => {
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (error) { console.error("Lỗi xác thực:", error); }
+    };
+    initAuth();
+    const unsubscribe = onAuthStateChanged(auth, setUser);
+    return () => unsubscribe();
+  }, []);
+
+  // Fetch Accounts
+  useEffect(() => {
+    if (!user) return;
+    const accRef = collection(db, 'artifacts', appId, 'public', 'data', 'student_accounts');
+    const unsubscribe = onSnapshot(accRef, (snapshot) => {
+      setAccounts(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+    return () => unsubscribe();
+  }, [user]);
+
+  // Fetch Leaderboard for Teacher
+  useEffect(() => {
+    if (!user || view !== 'teacher') return;
+    const resultsRef = collection(db, 'artifacts', appId, 'public', 'data', 'math_exam_results_full');
+    const unsubscribe = onSnapshot(resultsRef, (snapshot) => {
+      const rawResults = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+
+      // Lọc lấy điểm cao nhất của mỗi học sinh theo từng đề
+      const bestResultsMap = {};
+      rawResults.forEach(r => {
+        const key = `${r.username || r.studentName}_${r.examId}`;
+        const rScore = r.autoScore || 0;
+        const rTime = r.timeSpent || 0;
+
+        if (!bestResultsMap[key]) {
+          bestResultsMap[key] = { ...r, autoScore: rScore, timeSpent: rTime };
+        } else {
+          const currentBest = bestResultsMap[key];
+          if (rScore > currentBest.autoScore) {
+            bestResultsMap[key] = { ...r, autoScore: rScore, timeSpent: rTime };
+          } else if (rScore === currentBest.autoScore && rTime < currentBest.timeSpent) {
+            bestResultsMap[key] = { ...r, autoScore: rScore, timeSpent: rTime };
+          }
+        }
+      });
+
+      const bestResults = Object.values(bestResultsMap);
+      bestResults.sort((a, b) => (b.autoScore || 0) - (a.autoScore || 0) || (a.timeSpent || 0) - (b.timeSpent || 0));
+      setLeaderboard(bestResults);
+    });
+    return () => unsubscribe();
+  }, [user, view]);
+
+  // Fetch Wrong Questions & Global Leaderboard for Student Home
+  useEffect(() => {
+    if (!user || view !== 'student_home' || !loginUsername) return;
+    const resultsRef = collection(db, 'artifacts', appId, 'public', 'data', 'math_exam_results_full');
+    const unsubscribe = onSnapshot(resultsRef, (snapshot) => {
+      const results = snapshot.docs.map(doc => doc.data());
+      const myResults = results.filter(r => r.username === loginUsername);
+
+      const latestExamResults = {};
+      myResults.forEach(r => {
+          if (r.examId !== 'review') {
+              if (!latestExamResults[r.examId] || new Date(r.timestamp) > new Date(latestExamResults[r.examId].timestamp)) {
+                  latestExamResults[r.examId] = r;
+              }
+          }
+      });
+
+      const finalWrongQs = [];
+      Object.values(latestExamResults).forEach(r => {
+          if (r.wrongQuestionsList) {
+              finalWrongQs.push(...r.wrongQuestionsList);
+          }
+      });
+      setStudentWrongQuestions(finalWrongQs);
+      
+      // Tính toán Bảng xếp hạng tổng cho học sinh (Top 5 & Vị trí bản thân)
+      const userStatsMap = {};
+      results.forEach(r => {
+          if (r.examId === 'review') return;
+          const uKey = r.username;
+          if (!uKey) return;
+          if (!userStatsMap[uKey]) {
+              userStatsMap[uKey] = { studentName: r.studentName, username: uKey, bestExams: {} };
+          }
+          const currentBest = userStatsMap[uKey].bestExams[r.examId];
+          const rScore = r.autoScore || 0;
+          const rTime = r.timeSpent || 0;
+
+          if (!currentBest || rScore > (currentBest.autoScore || 0) || (rScore === (currentBest.autoScore || 0) && rTime < (currentBest.timeSpent || 0))) {
+              userStatsMap[uKey].bestExams[r.examId] = { ...r, autoScore: rScore, timeSpent: rTime };
+          }
+      });
+
+      const leaderboardArray = Object.values(userStatsMap).map(u => {
+          let totalScore = 0;
+          let totalTime = 0;
+          let examsDone = 0;
+          Object.values(u.bestExams).forEach(best => {
+              totalScore += (best.autoScore || 0);
+              totalTime += (best.timeSpent || 0);
+              examsDone++;
+          });
+          return { ...u, totalScore, totalTime, examsDone };
+      });
+
+      leaderboardArray.sort((a, b) => b.totalScore - a.totalScore || a.totalTime - b.totalTime);
+      setGlobalLeaderboard(leaderboardArray);
+
+    });
+    return () => unsubscribe();
+  }, [user, view, loginUsername]);
+
+  // Fetch Rooms for Match Mode
+  useEffect(() => {
+    if (!user) return;
+    const roomsRef = collection(db, 'artifacts', appId, 'public', 'data', 'math_exam_rooms');
+    const unsubscribe = onSnapshot(roomsRef, (snapshot) => {
+      const fetchedRooms = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      setRooms(fetchedRooms);
+      
+      // Sync current Room
+      if (currentRoom) {
+         const updatedRoom = fetchedRooms.find(r => r.id === currentRoom.id);
+         if (updatedRoom) {
+            setCurrentRoom(updatedRoom);
+            
+            // Nếu chủ phòng bắt đầu -> auto chuyển trang làm bài
+            if (updatedRoom.status === 'playing' && view === 'lobby') {
+               setSelectedExamId(updatedRoom.examId);
+               setIsMatchMode(true);
+               setView('quiz');
+               setIsExamActive(true);
+               setTimeLeft(EXAM_TIME_MINUTES * 60);
+               setAnsPart1({}); setAnsPart2({}); setAnsPart3({});
+               if (audioRef.current && isMusicPlaying) audioRef.current.play().catch(() => {});
+            }
+            
+            // Nếu cả hai cùng xong -> auto chuyển trang kết quả
+            if (updatedRoom.player1?.isFinished && updatedRoom.player2?.isFinished && view === 'match_waiting') {
+               setView('match_result');
+            }
+         } else {
+            if (isMatchMode || view === 'lobby' || view === 'match_waiting') {
+               alert("Phòng thi đấu đã đóng.");
+               handleExitMatchLocal();
+            }
+         }
+      }
+    });
+    return () => unsubscribe();
+  }, [user, currentRoom?.id, view, isMatchMode]);
+
+  // Timer
+  useEffect(() => {
+    let timer;
+    if (isExamActive && timeLeft > 0) {
+      timer = setInterval(() => setTimeLeft((prev) => prev - 1), 1000);
+    } else if (timeLeft === 0 && isExamActive) {
+      handleSubmitExam();
+    }
+    return () => clearInterval(timer);
+  }, [isExamActive, timeLeft]);
+
+
+  // --- HANDLERS ---
+  const handleExitMatchLocal = () => {
+    setCurrentRoom(null);
+    setIsMatchMode(false);
+    setView('student_home');
+  };
+
+  const handleExitMatch = async () => {
+    if (currentRoom && currentRoom.player1?.username === loginUsername) {
+        try { await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'math_exam_rooms', currentRoom.id)); } catch(e) {}
+    } else if (currentRoom && currentRoom.player2?.username === loginUsername && currentRoom.status === 'waiting') {
+        try { await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'math_exam_rooms', currentRoom.id), { player2: null }); } catch(e) {}
+    }
+    handleExitMatchLocal();
+  };
+
+  const handleCreateRoom = async () => {
+    const newRoom = {
+        name: `Phòng của ${studentName}`,
+        status: 'waiting',
+        examId: Math.floor(Math.random() * 15) + 1, // Random đề 1-15
+        player1: { username: loginUsername, studentName: studentName, score: 0, timeSpent: 0, isFinished: false },
+        player2: null,
+        createdAt: serverTimestamp()
+    };
+    try {
+      const docRef = await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'math_exam_rooms'), newRoom);
+      setCurrentRoom({ id: docRef.id, ...newRoom });
+    } catch (e) {
+      alert("Không thể tạo phòng lúc này.");
+    }
+  };
+
+  const handleJoinRoom = async (room) => {
+    const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'math_exam_rooms', room.id);
+    try {
+      await updateDoc(roomRef, {
+          player2: { username: loginUsername, studentName: studentName, score: 0, timeSpent: 0, isFinished: false }
+      });
+      setCurrentRoom(room);
+    } catch(e) {
+      alert("Lỗi khi tham gia phòng.");
+    }
+  };
+
+  const handleStartMatch = async () => {
+    const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'math_exam_rooms', currentRoom.id);
+    await updateDoc(roomRef, { status: 'playing' });
+  };
+
+  const handleStudentLogin = () => {
+    if (!loginUsername || !loginPassword) {
+      alert("Vui lòng nhập tài khoản và mật khẩu!");
+      return;
+    }
+    
+    if (accounts.length === 0) {
+      alert("Hệ thống chưa có tài khoản học sinh nào! Vui lòng nhờ giáo viên vào tab Giáo Viên (Mã: admin123) để tạo tài khoản trước.");
+      return;
+    }
+
+    const formattedUsername = removeAccents(loginUsername);
+    const formattedPassword = loginPassword.trim();
+
+    const acc = accounts.find(a => a.username === formattedUsername && String(a.password).trim() === formattedPassword);
+    
+    if (acc) {
+      setStudentName(acc.studentName);
+      setView('student_home');
+    } else {
+      alert("Tên đăng nhập hoặc mật khẩu không chính xác!");
+    }
+  };
+
+  const handleStartExam = () => {
+    setView('quiz');
+    setIsExamActive(true);
+    setTimeLeft(EXAM_TIME_MINUTES * 60);
+    setAnsPart1({}); setAnsPart2({}); setAnsPart3({});
+    if (audioRef.current && isMusicPlaying) audioRef.current.play().catch(() => {});
+  };
+
+  const handleTeacherLogin = () => {
+    if (teacherCode === 'admin123') { setView('teacher'); setTeacherCode(''); } 
+    else alert("Mã bảo mật không đúng!");
+  };
+
+  const handleAddAccount = async () => {
+    if (!newAccName || !newAccUser || !newAccPass) {
+      alert("Vui lòng điền đủ thông tin (Họ tên, Tên đăng nhập, Mật khẩu)!");
+      return;
+    }
+    
+    const finalUser = removeAccents(newAccUser);
+    
+    if (accounts.some(a => a.username === finalUser)) {
+      alert("Tên đăng nhập đã tồn tại, vui lòng chọn tên khác!");
+      return;
+    }
+    try {
+      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'student_accounts'), {
+        studentName: newAccName,
+        username: finalUser,
+        password: newAccPass,
+        className: newAccClass || 'Chung',
+        createdAt: serverTimestamp()
+      });
+      setNewAccName(''); setNewAccUser(''); setNewAccPass(''); setNewAccClass('');
+      alert("Tạo tài khoản thành công!");
+    } catch (e) {
+      console.error(e);
+      alert("Có lỗi xảy ra khi tạo tài khoản.");
+    }
+  };
+
+  const handleBulkAddAccounts = async () => {
+    const names = bulkNames.split('\n').map(n => n.trim()).filter(n => n);
+    if (names.length === 0) {
+      alert("Vui lòng nhập ít nhất 1 tên (hoặc dán từ danh sách)!");
+      return;
+    }
+    if (!bulkPassword) {
+      alert("Vui lòng đặt mật khẩu mặc định!");
+      return;
+    }
+
+    setIsSubmitting(true);
+    const currentUsers = new Set(accounts.map(a => a.username));
+    const newAccounts = [];
+
+    for (const name of names) {
+      let baseUser = removeAccents(name);
+      if (!baseUser) baseUser = "user"; // Fallback nếu chuỗi không hợp lệ
+      let username = baseUser;
+      let counter = 1;
+      while (currentUsers.has(username)) {
+        username = `${baseUser}${counter}`;
+        counter++;
+      }
+      currentUsers.add(username);
+      newAccounts.push({
+        studentName: name,
+        username: username,
+        password: bulkPassword,
+        className: bulkClass || 'Chung',
+        createdAt: serverTimestamp()
+      });
+    }
+
+    try {
+      for (const acc of newAccounts) {
+        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'student_accounts'), acc);
+      }
+      setBulkNames('');
+      alert(`Đã tạo thành công ${newAccounts.length} tài khoản!`);
+    } catch (e) {
+      console.error(e);
+      alert("Có lỗi xảy ra khi tạo tài khoản hàng loạt.");
+    }
+    setIsSubmitting(false);
+  };
+
+  const handleExportAccounts = () => {
+    if (accounts.length === 0) {
+      alert("Không có dữ liệu để xuất!");
+      return;
+    }
+
+    let csvContent = "STT,Lớp,Họ và Tên,Tên đăng nhập,Mật khẩu\n";
+
+    const sortedAccounts = [...accounts].sort((a, b) => {
+      const classA = a.className || '';
+      const classB = b.className || '';
+      if (classA < classB) return -1;
+      if (classA > classB) return 1;
+      return a.studentName.localeCompare(b.studentName);
+    });
+
+    sortedAccounts.forEach((acc, index) => {
+      const row = [
+        index + 1,
+        `"${acc.className || ''}"`,
+        `"${acc.studentName}"`,
+        `"${acc.username}"`,
+        `"${acc.password}"`
+      ];
+      csvContent += row.join(",") + "\n";
+    });
+
+    const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.setAttribute("href", url);
+    link.setAttribute("download", `DanhSachTaiKhoan_${new Date().toLocaleDateString('vi-VN').replace(/\//g, '-')}.csv`);
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const toggleMusic = () => {
+    if (isMusicPlaying) audioRef.current?.pause();
+    else audioRef.current?.play().catch(() => {});
+    setIsMusicPlaying(!isMusicPlaying);
+  };
+
+  const handleSelectP1 = (qIdx, optIdx) => setAnsPart1(prev => ({ ...prev, [qIdx]: optIdx }));
+  const handleSelectP2 = (qIdx, sIdx, value) => setAnsPart2(prev => ({
+    ...prev,
+    [qIdx]: { ...(prev[qIdx] || {}), [sIdx]: value }
+  }));
+  const handleInputP3 = (qIdx, text) => setAnsPart3(prev => ({ ...prev, [qIdx]: text }));
+
+  const removeSpaces = (str) => str.split(' ').join('');
+
+  const handleSubmitExam = async () => {
+    setIsExamActive(false);
+    setIsSubmitting(true);
+    if (audioRef.current) audioRef.current.pause();
+
+    let autoScore = 0;
+    const wrongTopics = new Set();
+    const wrongQs = [];
+
+    // Chấm Phần 1 (0.25đ / câu)
+    if (currentQuizData?.part1) {
+      currentQuizData.part1.forEach((q, idx) => {
+        if (ansPart1[idx] === q.correct) {
+          autoScore += 0.25;
+        } else {
+          wrongTopics.add(categorizeTopic(q.question));
+          wrongQs.push({ originalExamId: isReviewMode ? q.originalExamId : selectedExamId, part: 'part1', qIdx: isReviewMode ? q.originalQIdx : idx });
+        }
+      });
+    }
+
+    // Chấm Phần 2 (Đúng 1 ý: 0.1, 2 ý: 0.25, 3 ý: 0.5, 4 ý: 1.0)
+    if (currentQuizData?.part2) {
+      currentQuizData.part2.forEach((q, idx) => {
+        let correctStmts = 0;
+        q.statements?.forEach((stmt, sIdx) => {
+          if (ansPart2[idx]?.[sIdx] === stmt.correct) correctStmts++;
+        });
+        if (correctStmts === 1) autoScore += 0.1;
+        else if (correctStmts === 2) autoScore += 0.25;
+        else if (correctStmts === 3) autoScore += 0.5;
+        else if (correctStmts === 4) autoScore += 1.0;
+
+        if (correctStmts < 4) {
+          wrongTopics.add(categorizeTopic(q.context));
+          wrongQs.push({ originalExamId: isReviewMode ? q.originalExamId : selectedExamId, part: 'part2', qIdx: isReviewMode ? q.originalQIdx : idx });
+        }
+      });
+    }
+
+    // Chấm Phần 3 (0.5đ / câu)
+    if (currentQuizData?.part3) {
+      currentQuizData.part3.forEach((q, idx) => {
+        const userText = removeSpaces(ansPart3[idx] || "").toLowerCase();
+        const isMatch = q.correct?.some(ans => userText.includes(removeSpaces(ans).toLowerCase()));
+        if (isMatch && userText.length > 0) {
+          autoScore += 0.5;
+        } else {
+          wrongTopics.add(categorizeTopic(q.question));
+          wrongQs.push({ originalExamId: isReviewMode ? q.originalExamId : selectedExamId, part: 'part3', qIdx: isReviewMode ? q.originalQIdx : idx });
+        }
+      });
+    }
+
+    const timeSpentSeconds = (EXAM_TIME_MINUTES * 60) - timeLeft;
+    const maxAutoScoreValue = ((currentQuizData?.part1?.length || 0) * 0.25) + ((currentQuizData?.part2?.length || 0) * 1) + ((currentQuizData?.part3?.length || 0) * 0.5);
+
+    const finalResult = {
+      "studentName": studentName,
+      "username": loginUsername,
+      "examId": isReviewMode ? 'review' : selectedExamId,
+      "autoScore": parseFloat(autoScore.toFixed(2)),
+      "maxAutoScore": parseFloat(maxAutoScoreValue.toFixed(2)),
+      "weakTopics": Array.from(wrongTopics),
+      "wrongQuestionsList": isReviewMode ? [] : wrongQs,
+      "timeSpent": timeSpentSeconds,
+      "timestamp": new Date().toISOString()
+    };
+
+    setExamResult(finalResult);
+
+    if (isMatchMode && currentRoom) {
+      const isPlayer1 = currentRoom.player1.username === loginUsername;
+      const playerKey = isPlayer1 ? 'player1' : 'player2';
+      
+      const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'math_exam_rooms', currentRoom.id);
+      try {
+        await updateDoc(roomRef, {
+            [`${playerKey}.score`]: finalResult.autoScore,
+            [`${playerKey}.timeSpent`]: finalResult.timeSpent,
+            [`${playerKey}.isFinished`]: true
+        });
+        setView('match_waiting');
+      } catch (e) {
+        alert("Lỗi kết nối khi nộp bài thi đấu!");
+      }
+    } else {
+      if (user) {
+        try {
+          await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'math_exam_results_full'), {
+            ...finalResult, 
+            userId: user.uid, 
+            createdAt: serverTimestamp()
+          });
+        } catch (error) { console.error("Lỗi:", error); }
+      }
+      setView('result');
+    }
+    
+    setIsSubmitting(false);
+  };
+
+
+  // --- RENDERERS ---
+  const renderLogin = () => (
+    <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 p-4">
+      <div className="bg-white p-8 rounded-3xl shadow-xl w-full max-w-md">
+        <div className="text-center mb-8">
+          <BookOpen className="w-16 h-16 text-blue-600 mx-auto mb-4" />
+          <h1 className="text-2xl font-extrabold text-slate-800">Kiểm Tra Toán 7</h1>
+        </div>
+        <div className="flex bg-slate-100 rounded-xl p-1 mb-6">
+          <button onClick={() => setLoginTab('student')} className={`flex-1 py-2 rounded-lg text-sm font-semibold ${loginTab === 'student' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500'}`}>Học Sinh</button>
+          <button onClick={() => setLoginTab('teacher')} className={`flex-1 py-2 rounded-lg text-sm font-semibold ${loginTab === 'teacher' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'}`}>Giáo Viên</button>
+        </div>
+        {loginTab === 'student' ? (
+          <div className="space-y-4">
+            <div className="relative">
+               <User className="absolute left-3 top-3.5 w-5 h-5 text-slate-400" />
+               <input type="text" value={loginUsername} onChange={(e) => setLoginUsername(e.target.value)} placeholder="Tên đăng nhập..." className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-blue-500 outline-none" />
+            </div>
+            <div className="relative">
+               <Key className="absolute left-3 top-3.5 w-5 h-5 text-slate-400" />
+               <input type="password" value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} placeholder="Mật khẩu..." className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-blue-500 outline-none" onKeyDown={(e) => e.key === 'Enter' && handleStudentLogin()} />
+            </div>
+            <button onClick={handleStudentLogin} className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-xl font-bold flex justify-center items-center gap-2"><LogIn className="w-5 h-5"/> Đăng nhập</button>
+            <p className="text-center text-xs text-slate-400">Tài khoản được cấp bởi giáo viên</p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <input type="password" value={teacherCode} onChange={(e) => setTeacherCode(e.target.value)} placeholder="Mã bảo mật..." className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none" onKeyDown={(e) => e.key === 'Enter' && handleTeacherLogin()} />
+            <button onClick={handleTeacherLogin} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-xl font-bold flex justify-center items-center gap-2"><LogIn className="w-5 h-5"/> Quản trị</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderStudentHome = () => {
+    const myRankIndex = globalLeaderboard.findIndex(u => u.username === loginUsername);
+    const myRank = myRankIndex >= 0 ? myRankIndex + 1 : '-';
+    const myStats = myRankIndex >= 0 ? globalLeaderboard[myRankIndex] : null;
+
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 p-4 md:p-8">
+        <div className="w-full max-w-5xl flex flex-col sm:flex-row justify-between items-center mb-8 bg-white p-4 px-6 rounded-2xl shadow-sm border border-blue-100 gap-4">
+           <div className="flex items-center gap-4">
+              <div className="bg-blue-100 w-12 h-12 rounded-full flex items-center justify-center shadow-inner">
+                 <User className="w-6 h-6 text-blue-600" />
+              </div>
+              <div className="text-left">
+                 <h2 className="text-xl font-bold text-slate-800">Xin chào, {studentName}!</h2>
+                 <p className="text-sm text-slate-500 font-medium">Chúc bạn ôn tập hiệu quả</p>
+              </div>
+           </div>
+           <button onClick={() => { setView('login'); setLoginUsername(''); setLoginPassword(''); }} className="flex items-center gap-2 px-4 py-2 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg font-bold transition">
+             <LogOut className="w-4 h-4" /> Thoát
+           </button>
+        </div>
+
+        <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-5 gap-6">
+          
+          {/* Cột trái: Chọn đề & Ôn tập sai (Chiếm 3 cột) */}
+          <div className="lg:col-span-3 space-y-6">
+            <div className="bg-white p-6 md:p-8 rounded-3xl shadow-xl text-left border border-slate-100">
+              <h3 className="font-bold text-slate-800 text-lg flex items-center gap-2 mb-4"><BookOpen className="w-5 h-5 text-blue-600"/> Lựa chọn bài thi</h3>
+              <p className="text-slate-500 mb-4 text-sm">Hãy chọn đề kiểm tra trong danh sách để bắt đầu làm bài</p>
+              <div className="space-y-4">
+                <select value={selectedExamId} onChange={(e) => setSelectedExamId(e.target.value === 'review' ? 'review' : Number(e.target.value))} className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-blue-500 outline-none cursor-pointer bg-slate-50 font-medium text-slate-700">
+                  {Array.from({ length: 15 }, (_, i) => i + 1).map(num => <option key={num} value={num}>Đề số {num}</option>)}
+                </select>
+                <div className="flex gap-2">
+                  <button onClick={handleStartExam} className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-3.5 rounded-xl font-bold flex justify-center items-center gap-2 transition shadow-md"><Play className="w-5 h-5"/> Bắt đầu làm bài</button>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-purple-50 p-6 md:p-8 rounded-3xl border border-purple-200 text-left shadow-inner">
+              <h3 className="font-bold text-purple-800 text-lg flex items-center gap-2 mb-2"><Swords className="w-5 h-5"/> Đấu Trường Toán Học</h3>
+              <p className="text-sm text-purple-700 mb-5 leading-relaxed font-medium">Thử thách bản thân bằng cách thi đấu đối kháng trực tiếp 1vs1 với bạn bè cùng lớp!</p>
+              <button onClick={() => setView('lobby')} className="w-full bg-gradient-to-r from-purple-500 to-indigo-500 hover:from-purple-600 hover:to-indigo-600 text-white py-3.5 rounded-xl font-bold flex justify-center items-center gap-2 transition shadow-md">
+                <Zap className="w-5 h-5"/> Vào Phòng Thi Đấu
+              </button>
+            </div>
+
+            <div className="bg-gradient-to-br from-orange-50 to-amber-50 p-6 md:p-8 rounded-3xl border border-orange-200 text-left shadow-inner">
+              <h3 className="font-bold text-orange-800 text-lg flex items-center gap-2 mb-2"><AlertCircle className="w-5 h-5"/> Lỗ hổng kiến thức</h3>
+              {studentWrongQuestions.length > 0 ? (
+                <>
+                  <p className="text-sm text-orange-700 mb-5 leading-relaxed font-medium">Bạn đang có <b className="text-orange-900 bg-orange-200 px-2 py-0.5 rounded mx-1">{studentWrongQuestions.length}</b> câu trả lời sai từ các bài thi trước chưa được khắc phục.</p>
+                  <button onClick={() => { setSelectedExamId('review'); handleStartExam(); }} className="w-full bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white py-3.5 rounded-xl font-bold flex justify-center items-center gap-2 transition shadow-md">
+                    <RefreshCw className="w-5 h-5"/> Luyện tập lại các câu sai
+                  </button>
+                  <p className="text-xs text-orange-600 mt-4 text-center opacity-80 font-medium">* Lưu ý: Làm bài ôn tập này sẽ không làm thay đổi điểm số gốc của các đề thi. Để xóa lỗi triệt để, bạn cần thi lại đề gốc.</p>
+                </>
+              ) : (
+                <p className="text-sm text-emerald-600 font-bold py-2 bg-emerald-50 px-4 rounded-lg inline-block border border-emerald-100">Bạn chưa có câu trả lời sai nào cần ôn tập. Quá tuyệt vời!</p>
+              )}
+            </div>
+          </div>
+
+          {/* Cột phải: Bảng vinh danh (Chiếm 2 cột) */}
+          <div className="lg:col-span-2 bg-white p-6 md:p-8 rounded-3xl shadow-xl border border-slate-100 flex flex-col h-full">
+            <h3 className="text-xl font-black text-indigo-800 flex items-center gap-2 mb-6 border-b border-slate-100 pb-4">
+              <Trophy className="w-6 h-6 text-yellow-500" /> Bảng Vinh Danh
+            </h3>
+            
+            {/* Thống kê cá nhân */}
+            {myStats ? (
+               <div className="bg-gradient-to-r from-indigo-500 to-purple-600 p-5 rounded-2xl mb-6 flex justify-between items-center text-white shadow-md transform transition hover:scale-[1.02]">
+                 <div>
+                   <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-100 mb-1">Vị trí của bạn</p>
+                   <div className="flex items-baseline gap-1">
+                      <span className="text-3xl font-black">#{myRank}</span>
+                   </div>
+                 </div>
+                 <div className="text-right">
+                   <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-100 mb-1">Tổng điểm</p>
+                   <p className="text-2xl font-black">{(myStats.totalScore || 0).toFixed(2)}</p>
+                 </div>
+               </div>
+            ) : (
+               <div className="bg-slate-50 p-4 rounded-xl mb-6 text-center border border-slate-100">
+                  <p className="text-sm text-slate-500 font-medium">Bạn chưa có điểm số. Hãy làm bài để xếp hạng!</p>
+               </div>
+            )}
+
+            {/* Danh sách Top 5 */}
+            <div className="flex-1 space-y-3">
+               <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Top 5 xuất sắc nhất</p>
+               {globalLeaderboard.slice(0, 5).map((st, i) => (
+                 <div key={i} className={`flex items-center justify-between p-3 rounded-xl border transition ${st.username === loginUsername ? 'bg-indigo-50 border-indigo-200 shadow-sm ring-1 ring-indigo-500' : 'bg-white border-slate-100 hover:border-indigo-100 hover:bg-slate-50'}`}>
+                    <div className="flex items-center gap-3">
+                      <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm shadow-sm ${i === 0 ? 'bg-yellow-100 text-yellow-600 border border-yellow-200' : i === 1 ? 'bg-slate-200 text-slate-600 border border-slate-300' : i === 2 ? 'bg-orange-100 text-orange-700 border border-orange-200' : 'bg-slate-50 text-slate-500 border border-slate-200'}`}>
+                        {i === 0 ? <Medal className="w-4 h-4"/> : i + 1}
+                      </div>
+                      <div>
+                        <p className={`font-bold text-sm ${st.username === loginUsername ? 'text-indigo-700' : 'text-slate-700'}`}>{st.studentName}</p>
+                        <p className="text-[10px] text-slate-400 font-medium">{st.examsDone} đề hoàn thành</p>
+                      </div>
+                    </div>
+                    <div className="font-black text-indigo-600">
+                      {(st.totalScore || 0).toFixed(2)}
+                    </div>
+                 </div>
+               ))}
+               {globalLeaderboard.length === 0 && (
+                 <p className="text-center text-sm text-slate-400 py-4">Chưa có dữ liệu xếp hạng.</p>
+               )}
+            </div>
+          </div>
+
+        </div>
+      </div>
+    );
+  };
+
+  const renderLobby = () => {
+    if (currentRoom) {
+      return (
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+          <div className="bg-white p-8 rounded-3xl shadow-xl w-full max-w-md text-center">
+            <h2 className="text-2xl font-bold text-purple-700 mb-6">{currentRoom.name}</h2>
+            <div className="flex justify-between items-center mb-8 bg-purple-50 p-4 rounded-xl border border-purple-100">
+              <div className="text-center w-1/2 border-r border-purple-200">
+                <User className="w-8 h-8 text-purple-500 mx-auto mb-2" />
+                <p className="font-bold text-slate-800 truncate">{currentRoom.player1.studentName}</p>
+                <p className="text-xs text-slate-500">Chủ phòng</p>
+              </div>
+              <div className="text-center w-1/2">
+                {currentRoom.player2 ? (
+                  <div className="animate-fadeIn">
+                    <User className="w-8 h-8 text-blue-500 mx-auto mb-2" />
+                    <p className="font-bold text-slate-800 truncate">{currentRoom.player2.studentName}</p>
+                    <p className="text-xs text-slate-500">Đối thủ</p>
+                  </div>
+                ) : (
+                  <div className="animate-pulse">
+                    <RefreshCw className="w-8 h-8 text-slate-300 mx-auto mb-2 animate-spin" />
+                    <p className="text-sm text-slate-500">Đang chờ...</p>
+                  </div>
+                )}
+              </div>
+            </div>
+            
+            {currentRoom.player1.username === loginUsername ? (
+              <button onClick={handleStartMatch} disabled={!currentRoom.player2} className={`w-full py-3 rounded-xl font-bold transition flex justify-center items-center gap-2 ${currentRoom.player2 ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-md' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}`}>
+                <Zap className="w-5 h-5"/> Bắt đầu thi đấu
+              </button>
+            ) : (
+              <p className="text-sm text-purple-600 font-medium mb-4 bg-purple-50 py-2 rounded-lg">Vui lòng chờ chủ phòng bắt đầu trận đấu...</p>
+            )}
+            <button onClick={handleExitMatch} className="mt-4 text-slate-400 hover:text-red-500 font-semibold text-sm transition">Thoát phòng</button>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="min-h-screen bg-slate-50 p-4 md:p-8">
+        <div className="max-w-4xl mx-auto">
+          <div className="flex justify-between items-center mb-8">
+            <h2 className="text-2xl font-black text-slate-800 flex items-center gap-2"><Swords className="text-purple-600"/> Đấu Trường Toán Học</h2>
+            <button onClick={() => setView('student_home')} className="px-4 py-2 bg-white border border-slate-200 rounded-lg font-bold text-slate-600 hover:bg-slate-50">Quay lại</button>
+          </div>
+          
+          <div className="bg-gradient-to-r from-purple-500 to-indigo-500 p-6 md:p-8 rounded-3xl shadow-md text-white mb-8 flex flex-col md:flex-row justify-between items-center gap-6">
+            <div>
+              <h3 className="font-bold text-xl mb-1">Thách Đấu Cùng Lớp</h3>
+              <p className="text-purple-100 text-sm">Tạo phòng và cùng bạn bè phân định thắng bại với 1 đề thi ngẫu nhiên!</p>
+            </div>
+            <button onClick={handleCreateRoom} className="bg-white text-purple-600 hover:bg-slate-50 px-6 py-3 rounded-xl font-bold shadow-md transition whitespace-nowrap">Tạo Phòng Mới</button>
+          </div>
+
+          <h3 className="font-bold text-slate-700 mb-4">Các phòng đang chờ ({rooms.filter(r => r.status === 'waiting').length})</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {rooms.filter(r => r.status === 'waiting').map(room => (
+              <div key={room.id} className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex justify-between items-center hover:border-purple-200 transition">
+                <div>
+                  <p className="font-bold text-slate-800 text-lg mb-1">{room.name}</p>
+                  <p className="text-sm text-slate-500 flex items-center gap-1"><User className="w-4 h-4 text-purple-400"/> {room.player1.studentName}</p>
+                </div>
+                <button onClick={() => handleJoinRoom(room)} className="bg-purple-50 text-purple-600 hover:bg-purple-100 border border-purple-200 px-5 py-2 rounded-lg font-bold transition">Tham gia</button>
+              </div>
+            ))}
+            {rooms.filter(r => r.status === 'waiting').length === 0 && (
+              <div className="col-span-full text-center py-10 bg-white rounded-2xl border border-dashed border-slate-300 text-slate-400 font-medium">Hiện không có phòng nào. Hãy là người tạo phòng đầu tiên!</div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderMatchWaiting = () => (
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div className="bg-white p-8 rounded-3xl shadow-xl max-w-md w-full text-center border-t-4 border-purple-500">
+        <RefreshCw className="w-16 h-16 text-purple-500 mx-auto mb-6 animate-spin" />
+        <h2 className="text-2xl font-bold text-slate-800 mb-2">Bạn đã hoàn thành!</h2>
+        <p className="text-slate-500 font-medium">Hệ thống đang đợi đối thủ của bạn nộp bài...</p>
+      </div>
+    </div>
+  );
+
+  const renderMatchResult = () => {
+    if (!currentRoom || !currentRoom.player1 || !currentRoom.player2) return null;
+    const p1 = currentRoom.player1;
+    const p2 = currentRoom.player2;
+    let winner = null;
+    
+    if (p1.score > p2.score) winner = p1;
+    else if (p2.score > p1.score) winner = p2;
+    else {
+        if (p1.timeSpent < p2.timeSpent) winner = p1;
+        else if (p2.timeSpent < p1.timeSpent) winner = p2;
+        else winner = 'draw'; 
+    }
+
+    const isMeWinner = winner && winner.username === loginUsername;
+    const isDraw = winner === 'draw';
+
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="bg-white p-8 rounded-3xl shadow-2xl max-w-2xl w-full text-center relative overflow-hidden">
+          <div className={`absolute top-0 left-0 w-full h-32 ${isDraw ? 'bg-slate-400' : isMeWinner ? 'bg-yellow-400' : 'bg-slate-700'} rounded-b-[50%] transform -translate-y-16 transition-all duration-1000`}></div>
+          <div className="relative z-10 pt-6">
+            {isDraw ? <Award className="w-20 h-20 text-white mx-auto mb-4" /> : isMeWinner ? <Trophy className="w-20 h-20 text-white mx-auto mb-4" /> : <XCircle className="w-20 h-20 text-white mx-auto mb-4" />}
+            <h2 className="text-3xl font-black text-slate-800 mb-1 uppercase tracking-wide">
+                {isDraw ? "HÒA NHAU!" : isMeWinner ? "CHIẾN THẮNG!" : "THẤT BẠI!"}
+            </h2>
+            <p className="text-slate-500 font-medium mb-8">Thử thách ngẫu nhiên - Đề số {currentRoom.examId}</p>
+
+            <div className="flex justify-between items-center gap-4 mb-8">
+                {/* Cột Mình */}
+                <div className={`w-5/12 p-4 rounded-2xl border-2 ${p1.username === loginUsername ? (isMeWinner ? 'border-yellow-400 bg-yellow-50' : 'border-slate-200 bg-slate-50') : (p2.username === loginUsername ? (isMeWinner ? 'border-yellow-400 bg-yellow-50' : 'border-slate-200 bg-slate-50') : '')}`}>
+                    <p className="font-bold text-slate-700 truncate">{loginUsername === p1.username ? p1.studentName : p2.studentName}</p>
+                    <p className="text-4xl font-black text-indigo-600 my-2">{(loginUsername === p1.username ? p1.score : p2.score)?.toFixed(2) || '0.00'}</p>
+                    <div className="flex items-center justify-center gap-1 text-slate-500 text-sm font-medium"><Clock className="w-4 h-4"/> {formatTime(loginUsername === p1.username ? p1.timeSpent : p2.timeSpent)}</div>
+                </div>
+                
+                <div className="w-2/12 font-black text-slate-300 text-3xl italic">VS</div>
+                
+                {/* Cột Đối thủ */}
+                <div className={`w-5/12 p-4 rounded-2xl border-2 ${p1.username !== loginUsername ? (isMeWinner ? 'border-slate-200 bg-slate-50' : 'border-yellow-400 bg-yellow-50') : (p2.username !== loginUsername ? (isMeWinner ? 'border-slate-200 bg-slate-50' : 'border-yellow-400 bg-yellow-50') : '')}`}>
+                    <p className="font-bold text-slate-700 truncate">{loginUsername !== p1.username ? p1.studentName : p2.studentName}</p>
+                    <p className="text-4xl font-black text-indigo-600 my-2">{(loginUsername !== p1.username ? p1.score : p2.score)?.toFixed(2) || '0.00'}</p>
+                    <div className="flex items-center justify-center gap-1 text-slate-500 text-sm font-medium"><Clock className="w-4 h-4"/> {formatTime(loginUsername !== p1.username ? p1.timeSpent : p2.timeSpent)}</div>
+                </div>
+            </div>
+
+            <button onClick={handleExitMatch} className="w-full bg-slate-900 hover:bg-slate-800 text-white py-4 rounded-xl font-bold shadow-lg transition">Rời khỏi phòng đấu</button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderQuiz = () => (
+    <div className="min-h-screen bg-slate-50 flex flex-col pb-20">
+      <div className="bg-white shadow-sm border-b px-4 py-3 md:px-6 flex justify-between items-center sticky top-0 z-20">
+        <div className="font-semibold text-blue-800 bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-100 flex gap-2">
+          <span>{isMatchMode ? "ĐẤU TRƯỜNG THÁCH ĐẤU" : (isReviewMode ? "ÔN TẬP CÂU SAI" : `Đề ${selectedExamId}`)}</span> | <span>{studentName}</span>
+        </div>
+        <div className="flex gap-4 items-center">
+          <button onClick={toggleMusic} className="text-slate-400 hover:text-blue-600"><Volume2 className="w-5 h-5" /></button>
+          <div className={`px-4 py-1.5 rounded-lg font-bold flex items-center gap-2 ${timeLeft < 300 ? 'bg-red-100 text-red-600 animate-pulse' : 'bg-slate-100 text-slate-700'}`}><Clock className="w-4 h-4"/> {formatTime(timeLeft)}</div>
+        </div>
+      </div>
+
+      <div className="flex-1 max-w-3xl w-full mx-auto p-4 space-y-8 mt-4">
+        {/* PHẦN I */}
+        {currentQuizData?.part1?.length > 0 && (
+          <section className="bg-white p-6 md:p-8 rounded-2xl shadow-sm border border-slate-200">
+            <h2 className="text-xl font-bold text-blue-700 flex items-center gap-2 mb-6 border-b pb-3"><CheckCircle className="w-6 h-6"/> Phần I: Trắc nghiệm nhiều lựa chọn ({((currentQuizData?.part1?.length || 0) * 0.25).toFixed(2)} điểm)</h2>
+            <div className="space-y-8">
+              {currentQuizData.part1.map((q, qIdx) => (
+                <div key={qIdx}>
+                  <p className="font-semibold text-slate-800 mb-3">{q.question}</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {q.options?.map((opt, oIdx) => (
+                      <button key={oIdx} onClick={() => handleSelectP1(qIdx, oIdx)} className={`p-3 text-left rounded-xl border-2 transition-all ${ansPart1[qIdx] === oIdx ? 'border-blue-500 bg-blue-50 font-medium' : 'border-slate-100 hover:border-blue-200'}`}>
+                        {String.fromCharCode(65 + oIdx)}. {opt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* PHẦN II */}
+        {currentQuizData?.part2?.length > 0 && (
+          <section className="bg-white p-6 md:p-8 rounded-2xl shadow-sm border border-slate-200">
+            <h2 className="text-xl font-bold text-purple-700 flex items-center gap-2 mb-6 border-b pb-3"><CheckCircle className="w-6 h-6"/> Phần II: Trắc nghiệm đúng/sai ({((currentQuizData?.part2?.length || 0) * 1.0).toFixed(2)} điểm)</h2>
+            <div className="space-y-8">
+              {currentQuizData.part2.map((q, qIdx) => (
+                <div key={qIdx} className="bg-slate-50 p-5 rounded-xl border border-slate-100">
+                  <p className="font-semibold text-slate-800 mb-4">{q.context}</p>
+                  <div className="space-y-3">
+                    {q.statements?.map((stmt, sIdx) => (
+                      <div key={sIdx} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-white rounded-lg border border-slate-200">
+                        <span className="flex-1 text-slate-700 font-medium">{stmt.text}</span>
+                        <div className="flex gap-2">
+                          <button onClick={() => handleSelectP2(qIdx, sIdx, true)} className={`px-4 py-1.5 rounded-lg border-2 font-bold ${ansPart2[qIdx]?.[sIdx] === true ? 'bg-green-100 border-green-500 text-green-700' : 'border-slate-200 text-slate-400 hover:border-green-200'}`}>Đúng</button>
+                          <button onClick={() => handleSelectP2(qIdx, sIdx, false)} className={`px-4 py-1.5 rounded-lg border-2 font-bold ${ansPart2[qIdx]?.[sIdx] === false ? 'bg-red-100 border-red-500 text-red-700' : 'border-slate-200 text-slate-400 hover:border-red-200'}`}>Sai</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* PHẦN III */}
+        {currentQuizData?.part3?.length > 0 && (
+          <section className="bg-white p-6 md:p-8 rounded-2xl shadow-sm border border-slate-200">
+            <h2 className="text-xl font-bold text-emerald-700 flex items-center gap-2 mb-6 border-b pb-3"><Type className="w-6 h-6"/> Phần III: Trả lời ngắn ({((currentQuizData?.part3?.length || 0) * 0.5).toFixed(2)} điểm)</h2>
+            <div className="space-y-6">
+              {currentQuizData.part3.map((q, qIdx) => (
+                <div key={qIdx} className="flex flex-col gap-2">
+                  <p className="font-semibold text-slate-800">{q.question}</p>
+                  <input type="text" placeholder="Nhập đáp án cuối cùng..." value={ansPart3[qIdx] || ''} onChange={(e) => handleInputP3(qIdx, e.target.value)} className="w-full sm:w-1/2 p-3 border-2 border-slate-200 rounded-xl focus:border-emerald-500 outline-none font-medium text-slate-700" />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* PHẦN IV */}
+        {currentQuizData?.part4?.length > 0 && !isMatchMode && (
+          <section className="bg-white p-6 md:p-8 rounded-2xl shadow-sm border border-slate-200">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 border-b pb-3">
+              <h2 className="text-xl font-bold text-orange-600 flex items-center gap-2"><Edit3 className="w-6 h-6"/> Phần IV: Tự luận {isReviewMode ? '' : '(3.0 điểm)'}</h2>
+              {!isReviewMode && <div className="bg-orange-100 text-orange-800 px-3 py-1 rounded-md text-sm font-bold animate-pulse">Học sinh làm ra vở bài tập</div>}
+            </div>
+            <div className="space-y-6">
+              {currentQuizData.part4.map((q, qIdx) => (
+                <div key={qIdx} className="p-4 bg-orange-50 border border-orange-100 rounded-xl text-slate-800 font-medium leading-relaxed whitespace-pre-line">
+                  {q.content}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+
+      <div className="fixed bottom-0 w-full bg-white border-t p-4 shadow-[0_-4px_6px_-1px_rgb(0,0,0,0.1)] z-20 flex justify-center">
+         <button onClick={handleSubmitExam} className={`bg-slate-900 hover:bg-slate-800 text-white px-10 py-3 rounded-xl font-bold text-lg shadow-lg flex items-center gap-2 transition-transform hover:-translate-y-1 ${isMatchMode ? 'animate-bounce' : ''}`}>
+           {isMatchMode ? <Zap className="w-5 h-5 text-yellow-400" /> : <FileText className="w-5 h-5"/>} 
+           Nộp bài thi
+         </button>
+      </div>
+    </div>
+  );
+
+  const renderResult = () => (
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div className="bg-white p-8 rounded-3xl shadow-xl max-w-md w-full text-center">
+        <Award className="w-20 h-20 text-blue-500 mx-auto mb-4" />
+        <h2 className="text-3xl font-bold text-slate-800 mb-2">Đã Nộp Bài!</h2>
+        <p className="text-slate-500 mb-6">{examResult.studentName} - {examResult.examId === 'review' ? 'Đề Ôn Tập Lỗi Sai' : `Đề số ${examResult.examId}`}</p>
+        
+        <div className="bg-blue-50 p-6 rounded-2xl border border-blue-100 mb-6">
+          <p className="text-sm font-bold text-blue-400 uppercase tracking-wide mb-1">Điểm Trắc Nghiệm Tự Động</p>
+          <div className="text-5xl font-black text-blue-600">{(examResult.autoScore || 0).toFixed(2)} <span className="text-2xl text-blue-400">/ {(examResult.maxAutoScore || 7.0).toFixed(1)}</span></div>
+          <p className="text-xs text-blue-500 mt-2">*Hệ thống tự động chấm Phần I, II, III</p>
+        </div>
+
+        {examResult.examId !== 'review' && (
+          <div className="bg-orange-50 p-4 rounded-xl border border-orange-100 mb-8 flex items-start gap-3 text-left">
+             <Edit3 className="w-6 h-6 text-orange-500 shrink-0 mt-0.5" />
+             <p className="text-sm text-orange-800 font-medium">Lưu ý: Điểm số trên chưa bao gồm Phần IV (Tự luận - 3.0 điểm). Vui lòng nộp vở bài tập cho giáo viên chấm phần này.</p>
+          </div>
+        )}
+
+        <button onClick={() => setView('student_home')} className="w-full bg-slate-200 hover:bg-slate-300 text-slate-700 py-3 rounded-xl font-bold transition">Về trang chọn đề</button>
+      </div>
+    </div>
+  );
+
+  const renderTeacherDashboard = () => {
+    // Determine the list based on filter
+    let displayLeaderboard = [];
+    if (filterExamId === 'all') {
+        displayLeaderboard = leaderboard;
+    } else if (filterExamId === 'review') {
+        displayLeaderboard = leaderboard.filter(st => st.examId === 'review');
+    } else {
+        displayLeaderboard = leaderboard.filter(st => st.examId === Number(filterExamId));
+    }
+
+    return (
+      <div className="min-h-screen bg-slate-50 p-4 md:p-8">
+        <div className="max-w-6xl mx-auto">
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row justify-between items-center bg-white p-6 rounded-2xl shadow-sm border border-slate-200 mb-6 gap-4">
+            <div>
+              <h1 className="text-2xl font-bold text-slate-800">Bảng Quản Trị</h1>
+              <p className="text-slate-500 text-sm">Quản lý điểm số và tài khoản học sinh</p>
+            </div>
+            <button onClick={() => setView('login')} className="flex items-center gap-2 px-4 py-2 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg font-bold transition">
+              <LogOut className="w-4 h-4" /> Thoát
+            </button>
+          </div>
+
+          {/* Navigation Tabs */}
+          <div className="flex gap-2 mb-6">
+            <button onClick={() => setTeacherTab('scores')} className={`flex items-center gap-2 px-6 py-3 rounded-xl font-bold transition-all ${teacherTab === 'scores' ? 'bg-indigo-600 text-white shadow-md' : 'bg-white text-slate-500 hover:bg-slate-100'}`}>
+              <List className="w-5 h-5" /> Bảng Điểm
+            </button>
+            <button onClick={() => setTeacherTab('accounts')} className={`flex items-center gap-2 px-6 py-3 rounded-xl font-bold transition-all ${teacherTab === 'accounts' ? 'bg-indigo-600 text-white shadow-md' : 'bg-white text-slate-500 hover:bg-slate-100'}`}>
+              <Users className="w-5 h-5" /> Quản lý Học sinh
+            </button>
+          </div>
+
+          {teacherTab === 'scores' ? (
+            /* TAB: BẢNG ĐIỂM */
+            <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+              <div className="p-4 border-b flex justify-between items-center bg-slate-50">
+                 <span className="font-semibold text-slate-600">Lịch sử làm bài thi của học sinh</span>
+                 <select value={filterExamId} onChange={(e) => setFilterExamId(e.target.value)} className="px-4 py-2 rounded-lg border border-slate-300 font-medium text-slate-700 outline-none">
+                    <option value="all">Tất cả các đề</option>
+                    <option value="review">Lọc Đề Ôn Tập Lỗi Sai</option>
+                    {Array.from({ length: 15 }, (_, i) => i + 1).map(num => <option key={num} value={num}>Lọc theo Đề số {num}</option>)}
+                 </select>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                      <th className="p-4 font-semibold">Tên Học Sinh</th>
+                      <th className="p-4 font-semibold text-center">Đề Thi</th>
+                      <th className="p-4 font-semibold text-center">Điểm (Tự động)</th>
+                      <th className="p-4 font-semibold">Kiến thức cần ôn lại</th>
+                      <th className="p-4 font-semibold text-center">Thời gian</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {displayLeaderboard.length === 0 ? <tr><td colSpan={5} className="p-8 text-center text-slate-400">Chưa có kết quả nộp bài cho tiêu chí này.</td></tr> : displayLeaderboard.map((st, i) => (
+                      <tr key={i} className="hover:bg-slate-50">
+                        <td className="p-4 font-medium text-slate-800">{st.studentName} <br/><span className="text-xs text-slate-400">TK: {st.username}</span></td>
+                        <td className="p-4 text-center">
+                          {st.examId === 'review' ? (
+                            <span className="bg-amber-50 border border-amber-100 text-amber-700 px-3 py-1 rounded-md text-xs font-bold uppercase">Ôn tập lỗi sai</span>
+                          ) : (
+                            <span className="bg-indigo-50 border border-indigo-100 text-indigo-700 px-3 py-1 rounded-md text-sm font-bold">Đề {st.examId}</span>
+                          )}
+                        </td>
+                        <td className="p-4 text-center font-bold text-indigo-600 text-lg">{(st.autoScore || 0).toFixed(2)}</td>
+                        <td className="p-4">
+                          <div className="flex flex-wrap gap-1">
+                            {st.weakTopics && st.weakTopics.length > 0 ? (
+                              st.weakTopics.map((topic, tIdx) => (
+                                <span key={tIdx} className="bg-orange-50 text-orange-600 border border-orange-100 px-2 py-0.5 rounded text-[11px] font-medium whitespace-nowrap">
+                                  {topic}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="text-emerald-500 text-xs font-semibold">Hoàn hảo</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="p-4 text-center text-slate-500">{formatTime(st.timeSpent || 0)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+            /* TAB: QUẢN LÝ TÀI KHOẢN */
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {/* Form tạo mới */}
+              <div className="md:col-span-1 bg-white p-6 rounded-2xl shadow-sm border border-slate-200 self-start">
+                <h3 className="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2"><UserPlus className="w-5 h-5 text-indigo-500" /> Cấp Tài Khoản Mới</h3>
+                
+                <div className="flex gap-2 mb-4 bg-slate-100 p-1 rounded-lg">
+                  <button onClick={() => setAccCreateMode('single')} className={`flex-1 text-xs font-bold py-2 rounded-md transition-all ${accCreateMode === 'single' ? 'bg-white shadow text-indigo-600' : 'text-slate-500 hover:bg-slate-200'}`}>Tạo Đơn</button>
+                  <button onClick={() => setAccCreateMode('bulk')} className={`flex-1 text-xs font-bold py-2 rounded-md transition-all ${accCreateMode === 'bulk' ? 'bg-white shadow text-indigo-600' : 'text-slate-500 hover:bg-slate-200'}`}>Tạo Hàng Loạt</button>
+                </div>
+
+                {accCreateMode === 'single' ? (
+                  <div className="space-y-4 animate-fadeIn">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1 uppercase">Tên hiển thị (Họ và tên)</label>
+                      <input type="text" value={newAccName} onChange={e => setNewAccName(e.target.value)} placeholder="VD: Nguyễn Văn A..." className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1 uppercase">Lớp</label>
+                      <input type="text" value={newAccClass} onChange={e => setNewAccClass(e.target.value)} placeholder="VD: 7A1..." className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1 uppercase">Tên đăng nhập</label>
+                      <input type="text" value={newAccUser} onChange={e => setNewAccUser(removeAccents(e.target.value))} placeholder="VD: nguyenvana..." className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1 uppercase">Mật khẩu</label>
+                      <input type="text" value={newAccPass} onChange={e => setNewAccPass(e.target.value)} placeholder="Nhập mật khẩu..." className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" />
+                    </div>
+                    <button onClick={handleAddAccount} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 rounded-lg transition mt-2">Tạo 1 tài khoản</button>
+                  </div>
+                ) : (
+                  <div className="space-y-4 animate-fadeIn">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1 uppercase">Dán danh sách Họ và tên</label>
+                      <textarea value={bulkNames} onChange={e => setBulkNames(e.target.value)} rows={6} placeholder="Nguyễn Văn A&#10;Trần Thị B&#10;(Có thể copy trực tiếp cột tên từ Excel và dán vào đây)" className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-sm resize-none" />
+                    </div>
+                    <div className="flex gap-2">
+                      <div className="flex-1">
+                        <label className="block text-xs font-semibold text-slate-500 mb-1 uppercase">Lớp</label>
+                        <input type="text" value={bulkClass} onChange={e => setBulkClass(e.target.value)} placeholder="VD: 7A1" className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" />
+                      </div>
+                      <div className="flex-1">
+                        <label className="block text-xs font-semibold text-slate-500 mb-1 uppercase">MK mặc định</label>
+                        <input type="text" value={bulkPassword} onChange={e => setBulkPassword(e.target.value)} placeholder="VD: 123456" className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" />
+                      </div>
+                    </div>
+                    <button onClick={handleBulkAddAccounts} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 rounded-lg transition mt-2">
+                      Tạo {bulkNames.trim().split('\n').filter(n => n.trim()).length} tài khoản
+                    </button>
+                    <p className="text-[10px] text-slate-400 text-center leading-tight">Tên đăng nhập sẽ tự động tạo từ họ tên. VD: "Nguyễn Văn A" &rarr; "nguyenvana"</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Danh sách tài khoản */}
+              <div className="md:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col h-full">
+                <div className="p-4 border-b bg-slate-50 flex justify-between items-center">
+                  <h3 className="font-bold text-slate-700">Danh sách tài khoản ({accounts.length})</h3>
+                  <button onClick={handleExportAccounts} className="flex items-center gap-1 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 px-3 py-1.5 rounded-lg text-sm font-bold transition">
+                    <Download className="w-4 h-4" /> Xuất CSV
+                  </button>
+                </div>
+                <div className="overflow-x-auto flex-1 max-h-[500px] overflow-y-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead className="sticky top-0 bg-slate-50 border-b shadow-sm z-10">
+                      <tr>
+                        <th className="p-4 font-semibold text-slate-600">Lớp</th>
+                        <th className="p-4 font-semibold text-slate-600">Họ và tên</th>
+                        <th className="p-4 font-semibold text-slate-600">Tên đăng nhập</th>
+                        <th className="p-4 font-semibold text-slate-600">Mật khẩu</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {accounts.length === 0 ? <tr><td colSpan={4} className="p-8 text-center text-slate-400">Chưa có tài khoản nào được tạo.</td></tr> : accounts.sort((a,b) => (a.className||'').localeCompare(b.className||'')).map(a => (
+                        <tr key={a.id} className="hover:bg-slate-50">
+                          <td className="p-4 font-semibold text-slate-500 whitespace-nowrap">{a.className || '-'}</td>
+                          <td className="p-4 font-medium text-slate-800">{a.studentName}</td>
+                          <td className="p-4 text-indigo-600 font-semibold">{a.username}</td>
+                          <td className="p-4 text-slate-500">{a.password}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <>
+      <audio ref={audioRef} src="https://cdn.pixabay.com/download/audio/2022/05/16/audio_b8c91036f3.mp3?filename=lofi-study-112191.mp3" loop />
+      {isSubmitting && <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center"><RefreshCw className="w-10 h-10 text-white animate-spin" /></div>}
+      
+      {view === 'login' && renderLogin()}
+      {view === 'student_home' && renderStudentHome()}
+      {view === 'lobby' && renderLobby()}
+      {view === 'quiz' && renderQuiz()}
+      {view === 'match_waiting' && renderMatchWaiting()}
+      {view === 'match_result' && renderMatchResult()}
+      {view === 'result' && renderResult()}
+      {view === 'teacher' && renderTeacherDashboard()}
+    </>
+  );
+}
